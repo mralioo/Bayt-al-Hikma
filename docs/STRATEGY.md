@@ -25,7 +25,7 @@ Dec 16, 2026. Based on "Personal Knowledge Command Center system design". The de
 | 4. Remember | Search and cited answers over this vault, your old Obsidian notes and Drive notes | It answers 3 real questions in a week | Obsidian search was enough |
 | 5. Show | Desktop dashboard, then editor and database views | You stop checking feeds by hand | You still open Obsidian first |
 
-Built early, on request: ratings (phase 2) and the reader with its editor (phase 5). Their gates still count.
+Built early, on request: ratings (phase 2), search, similarity and the knowledge graph (phase 4, without written answers), and the reader with its editor (phase 5). Their gates still count.
 
 The design aims for a useful brief within two weeks, which is Dec 29. Phase 1 alone meets that.
 

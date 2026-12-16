@@ -145,7 +145,7 @@ def create_api(app: "App", reader: Path = READER) -> FastAPI:
 
     @api.get("/api/notes")
     def notes():
-        return library.notes.list()
+        return library.notes.overview()
 
     @api.post("/api/notes", status_code=201)
     def add_note(body: NewNote):
@@ -158,6 +158,32 @@ def create_api(app: "App", reader: Path = READER) -> FastAPI:
     @api.put("/api/note")
     def write_note(body: NoteText):
         return library.notes.write(body.path, body.body, body.version)
+
+    @api.get("/api/search")
+    def search(q: Annotated[str, Query(min_length=1, max_length=500)]):
+        return app.search.search(q)
+
+    @api.get("/api/related")
+    def related(id: str):
+        return app.search.related(id)
+
+    @api.get("/api/images/{image_id}")
+    def picture(image_id: str):
+        if not app.search.index.image(image_id):
+            raise NotFound("picture not found")
+        return FileResponse(app.search.index.picture(image_id), media_type="image/webp")
+
+    @api.get("/api/images/{image_id}/similar")
+    def similar_images(image_id: str):
+        return app.search.similar_images(image_id)
+
+    @api.get("/api/graph")
+    def graph(noise: bool = False, limit: Annotated[int, Query(ge=1, le=1000)] = 400):
+        return app.graph.graph(limit, noise)
+
+    @api.get("/api/index")
+    def index_status():
+        return app.index.status()
 
     if reader.is_dir():
         api.mount("/", StaticFiles(directory=reader, html=True))

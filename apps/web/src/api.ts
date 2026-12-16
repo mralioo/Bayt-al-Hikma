@@ -32,3 +32,19 @@ export async function call<T = void>(method: string, path: string, body?: unknow
 
 export const itemPath = (i: { id: string }) => `library/${encodeURIComponent(i.id)}`;
 export const day = (t: string) => new Date(t).toLocaleDateString([], { day: "numeric", month: "short" });
+
+/** An item or note, always with its source. `link` opens it here, `url` is the original. */
+export type Card = {
+  id: string; kind: "item" | "note"; title: string; source_name: string; link: string; url: string; date: string | null;
+  private: boolean; verdict: Verdict | null; score: number | null;
+};
+export type Hit = Card & { snippet: string; found_by: ("words" | "meaning")[] };
+export type Picture = { id: string; alt: string; thumbnail: string; url: string; from: Card };
+export type Found = { results: Hit[]; images: Picture[]; meaning: boolean };
+export type Related = { results: (Card & { similarity: number; same_story: boolean })[]; guess: { verdict: Verdict; based_on: number } | null };
+export type GraphNode = Partial<Omit<Card, "id" | "kind" | "url">> & { id: string; kind: "item" | "note" | "source" | "topic" | "name" | "page"; label: string; type?: string; url: string; degree: number };
+export type GraphEdge = { from: string; to: string; kind: string; label: string; evidence: string[] };
+export type Graph = { nodes: GraphNode[]; edges: GraphEdge[] };
+export type IndexStatus = { documents: number; total: number; images: number; images_waiting: number; message: string };
+
+export const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };

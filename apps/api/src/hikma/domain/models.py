@@ -66,6 +66,8 @@ class Analysis:
     summary: str = ""
     why: str = ""
     model: str = ""
+    entities: list[dict] = field(default_factory=list)  # name, kind
+    relations: list[dict] = field(default_factory=list)  # subject, relation, object
 
 
 @dataclass
@@ -75,6 +77,16 @@ class Correction:
     title: str
     verdict: str
     source_id: str = ""
+
+
+@dataclass
+class Document:
+    """What the search index reads. `id` is an item id, or "note:" and a path."""
+
+    id: str
+    title: str
+    text: str
+    images: list[tuple[str, str]] = field(default_factory=list)  # address, description
 
 
 @dataclass

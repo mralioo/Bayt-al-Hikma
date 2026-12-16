@@ -189,7 +189,7 @@ def test_question_marks_cuts_and_escapes_markup():
 
 
 def rating(number, score=8):
-    return Rating(number=number, score=score, category="Tools", topics=[" RAG "], summary="s", why="w")
+    return Rating(number=number, score=score, category="Tools", topics=[" RAG "], summary="s", why="w", entities=[], relations=[])
 
 
 def claude(answer, seen=None):

@@ -1,6 +1,8 @@
 """Reading, judging and keeping: what the page does with items and notes."""
 
-from ..domain.models import VERDICTS, Correction, HikmaError
+from urllib.parse import quote
+
+from ..domain.models import VERDICTS, Correction, HikmaError, NotFound
 from ..domain.ports import Profile, SourceRepository
 
 
@@ -16,6 +18,31 @@ class Library:
     def item(self, item_id: str) -> dict:
         sources = {s.id: s for s in self.sources.all()}
         return self._complete(self.items.item(item_id), sources, self.profile.verdicts(), self.notes.kept_items())
+
+    def cards(self, ids: list[str]) -> dict[str, dict]:
+        """Short descriptions of items and notes. `link` always opens here; `url` is the original, if there is one."""
+        sources = {s.id: s for s in self.sources.all()}
+        mine, kept = self.profile.verdicts(), self.notes.kept_items()
+        found = {}
+        for doc_id in dict.fromkeys(ids):
+            card = {"id": doc_id, "link": f"/#{quote(doc_id)}"}
+            try:
+                if doc_id.startswith("note:"):
+                    path = doc_id.removeprefix("note:")
+                    title, folder = path.rsplit("/", 1)[-1].removesuffix(".md"), path.split("/")[0]
+                    found[doc_id] = card | {
+                        "kind": "note", "title": title, "source_name": f"Your notes, {folder}", "url": self.notes.origin(path),
+                        "date": None, "private": True, "verdict": None, "score": None,
+                    }
+                else:
+                    i = self._complete(self.items.item(doc_id), sources, mine, kept)
+                    found[doc_id] = card | {"kind": "item"} | {
+                        k: i[k] for k in ("title", "source_name", "url", "date", "private", "verdict", "score")
+                    }
+                    found[doc_id]["title"] = i["title"] or i["text"][:80]
+            except NotFound:
+                continue
+        return found
 
     @staticmethod
     def _complete(i: dict, sources: dict, mine: dict, kept: dict) -> dict:

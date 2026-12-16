@@ -11,6 +11,9 @@ dependencies = [
     "feedparser>=6",
     "anthropic>=2.21.0",
     "markdownify>=1.2.4",
+    "fastembed>=0.10.0",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
 ]
 
 [project.scripts]

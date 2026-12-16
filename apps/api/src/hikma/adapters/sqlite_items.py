@@ -50,6 +50,10 @@ class SqliteItems:
         with self._db() as db:
             db.execute("PRAGMA journal_mode=WAL")  # API reads while the worker writes
             db.executescript(SCHEMA)
+            have = {r["name"] for r in db.execute("PRAGMA table_info(analyses)")}
+            for column in ("entities", "relations"):
+                if column not in have:
+                    db.execute(f"ALTER TABLE analyses ADD COLUMN {column} TEXT NOT NULL DEFAULT '[]'")
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -150,8 +154,10 @@ class SqliteItems:
     def save_analyses(self, analyses: list[Analysis]) -> None:
         with self._db() as db:
             db.executemany(
-                "INSERT OR REPLACE INTO analyses VALUES (?,?,?,?,?,?,?,?)",
-                [(a.item_id, a.score, a.category, json.dumps(a.topics), a.summary, a.why, a.model, _now()) for a in analyses],
+                """INSERT OR REPLACE INTO analyses (item_id, score, category, topics, summary, why, model, created, entities, relations)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                [(a.item_id, a.score, a.category, json.dumps(a.topics), a.summary, a.why, a.model, _now(),
+                  json.dumps(a.entities), json.dumps(a.relations)) for a in analyses],
             )
 
     def log_run(self, model: str, items: int, cost_usd: float, error: str) -> None:
@@ -172,15 +178,26 @@ class SqliteItems:
         with self._db() as db:
             rows = db.execute(
                 """SELECT i.id, i.source_id, i.title, i.author, i.url, COALESCE(i.published, i.created) AS date,
-                          a.score, a.category, a.topics, a.summary, a.why, a.model
+                          a.score, a.category, a.topics, a.summary, a.why, a.model, a.entities, a.relations
                    FROM items i LEFT JOIN analyses a ON a.item_id = i.id ORDER BY date DESC LIMIT ?""", (limit,),
             ).fetchall()
         return [self._rated(dict(r)) for r in rows]
 
+    def stamps(self) -> dict[str, str]:
+        """When each item last changed, newest item first."""
+        with self._db() as db:
+            # The length catches a second change within the same second.
+            return {r["id"]: r["stamp"] for r in db.execute("SELECT id, updated || '/' || LENGTH(text) AS stamp FROM items ORDER BY COALESCE(published, created) DESC")}
+
+    def texts(self, ids: list[str]) -> dict[str, str]:
+        with self._db() as db:
+            return {i: r["text"] for i in ids if (r := db.execute("SELECT text FROM items WHERE id = ?", (i,)).fetchone())}
+
     def item(self, item_id: str) -> dict:
         with self._db() as db:
             row = db.execute(
-                """SELECT i.*, COALESCE(i.published, i.created) AS date, a.score, a.category, a.topics, a.summary, a.why, a.model
+                """SELECT i.*, COALESCE(i.published, i.created) AS date, a.score, a.category, a.topics, a.summary, a.why, a.model,
+                          a.entities, a.relations
                    FROM items i LEFT JOIN analyses a ON a.item_id = i.id WHERE i.id = ?""", (item_id,),
             ).fetchone()
         if not row:
@@ -189,7 +206,8 @@ class SqliteItems:
 
     @staticmethod
     def _rated(row: dict) -> dict:
-        row["topics"] = json.loads(row["topics"] or "[]")
+        for column in ("topics", "entities", "relations"):
+            row[column] = json.loads(row[column] or "[]")
         row["verdict"] = verdict_for(row["score"]) if row["score"] is not None else None
         return row
 

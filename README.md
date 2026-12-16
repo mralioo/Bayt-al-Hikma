@@ -41,7 +41,7 @@ Your Obsidian vault is the source of truth. Every AI output is a plain Markdown 
 
 ## What works today
 
-Sources (feeds, newsletters by IMAP, folders, X Lists), a worker that fetches them, ratings by a model, and a reader with an Obsidian-style editor over your vault. It needs Python, uv, Node and pnpm, but no Docker. Run it with `make` in [Madinat al-Salam](https://github.com/mralioo/Madinat-al-Salam), and see [apps/api](apps/api/README.md) for details. The rest of this page describes the full design, including parts that are not built yet.
+Sources (feeds, newsletters by IMAP, folders, X Lists), a worker that fetches them, ratings by a model, a reader with an Obsidian-style editor over your vault, search by word, meaning and picture in many languages, and a knowledge graph. It needs Python, uv, Node and pnpm, but no Docker. Run it with `make` in [Madinat al-Salam](https://github.com/mralioo/Madinat-al-Salam), and see [apps/api](apps/api/README.md) for details. The rest of this page describes the full design, including parts that are not built yet.
 
 ## Features
 

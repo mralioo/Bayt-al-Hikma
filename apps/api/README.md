@@ -23,7 +23,7 @@ src/hikma/
 ├── adapters/      connectors, SQLite, vault, secrets, HTTP
 ├── static/        the sources page
 ├── bootstrap.py   the only place that joins ports and adapters
-└── main.py        serve | worker | ingest | analyse
+└── main.py        serve | worker | ingest | analyse | index
 ```
 
 Imports point inwards: adapters → application → domain. A test enforces this. The API never fetches on its own schedule; it asks the worker through the database.
@@ -43,7 +43,7 @@ Write a function that takes items and yields items, and put it in `STAGES` in `a
 
 Copy `.env.example` to `.env` in the repo root and add a key. The worker picks it up without a restart.
 
-- The model gives each item a score from 0 to 10, a category, topics, a summary and a reason. 7 and above is signal, 3 and below is noise.
+- The model gives each item a score from 0 to 10, a category, topics, a summary, a reason, and the names and facts for the graph. 7 and above is signal, 3 and below is noise.
 - It reads `vault/_system/interests.md` and your last 30 verdicts. Edit the first in the reader.
 - **Private sources never go to a cloud model.** They stay unrated unless `HIKMA_LOCAL_MODEL` names an Ollama model on this machine.
 - Titles you judged by hand are sent along with later ratings, except those from private sources.
@@ -52,6 +52,25 @@ Copy `.env.example` to `.env` in the repo root and add a key. The worker picks i
 
 To use another provider, write a class with the fields of the `Analyst` port and add it in `bootstrap.py`.
 
+## Search, similarity and graph
+
+The worker turns every item and every note into vectors, on this machine. Private texts are included, because nothing leaves it. The models (about 2.5 GB) are downloaded once from Hugging Face.
+
+| Part | How |
+| --- | --- |
+| Text | `paraphrase-multilingual-mpnet-base-v2`, about 50 languages, in passages of up to 1200 characters |
+| Pictures | `siglip2-base-patch16-224`, found by describing them, or by another picture |
+| Search | Words (SQLite FTS5) and meaning, joined by reciprocal rank |
+| Related | Nearest documents; above 0.85 they are "probably the same story" |
+| Guess | For unrated items: what you said about the most similar ones. Needs three of them |
+| Graph | Computed on request from sources, topics, names, facts, links, `[[wikilinks]]` and similarity |
+
+Every result has a `source_name`, a `link` that opens it here, and the `url` of the original if there is one. Every graph edge lists the documents that prove it.
+
+- Names and facts come from the rating model, so they need a key. Topics also come from tag links in the articles, without a model.
+- Pictures are loaded only for items of public sources, since loading one tells its server that you read it. Pictures stored in the vault are included. Addresses in the home network are refused.
+- The limits in `application/search.py` were measured on 34 texts with 21 questions in English, German and Arabic (19 right at first place). Measure again when you change the model.
+
 ## Where things are stored
 
 | What | Where |
@@ -59,6 +78,7 @@ To use another provider, write a class with the fields of the `Analyst` port and
 | Sources | `vault/_system/sources/*.md`, as Qamus `Source` records |
 | Interests, your verdicts | `vault/_system/interests.md`, `vault/_system/feedback.jsonl` |
 | Kept items | `vault/Sources/*.md` |
+| Words, vectors, small pictures, models | `~/.local/share/hikma/index.db`, `images/`, `models/`. Delete them and the worker builds them again |
 | Items, ratings, run state, spending | `~/.local/share/hikma/hikma.db` |
 | Passwords and tokens | `~/.local/share/hikma/secrets.json`, plain text, readable only by you |
 

@@ -9,13 +9,19 @@ from madina_usul import vault_path
 from .adapters.claude_analyst import ClaudeAnalyst
 from .adapters.connectors import CONNECTORS
 from .adapters.file_secrets import FileSecrets
+from .adapters.image_fetcher import ImageFetcher
+from .adapters.local_embedder import LocalEmbedder
 from .adapters.ollama_analyst import OllamaAnalyst
+from .adapters.sqlite_index import SqliteIndex
 from .adapters.sqlite_items import SqliteItems
 from .adapters.vault_sources import VaultSources
 from .adapters.vault_notes import VaultNotes
 from .adapters.vault_profile import VaultProfile
 from .application.analysis import AnalysisService
+from .application.graph import GraphService
+from .application.indexing import IndexService
 from .application.library import Library
+from .application.search import SearchService
 from .application.services import Fetcher, IngestService, SourceService
 
 
@@ -26,6 +32,9 @@ class App:
     items: SqliteItems
     analysis: AnalysisService
     library: Library
+    index: IndexService
+    search: SearchService
+    graph: GraphService
 
     def status(self) -> dict:
         load_env()
@@ -53,7 +62,7 @@ def load_env() -> None:
             os.environ[name] = value
 
 
-def build(connectors=CONNECTORS, analysts=None) -> App:
+def build(connectors=CONNECTORS, analysts=None, embedder=None, pictures=None) -> App:
     load_env()
     env = os.environ.get
     data = Path(env("HIKMA_DATA") or "~/.local/share/hikma").expanduser()
@@ -63,4 +72,11 @@ def build(connectors=CONNECTORS, analysts=None) -> App:
     parts = sources, items, FileSecrets(data / "secrets.json"), fetcher
     analysts = [ClaudeAnalyst(), OllamaAnalyst()] if analysts is None else analysts
     analysis = AnalysisService(sources, items, profile, analysts, float(env("HIKMA_AI_USD") or 10))
-    return App(SourceService(*parts), IngestService(*parts), items, analysis, Library(sources, items, profile, notes))
+    library = Library(sources, items, profile, notes)
+    embedder = embedder or LocalEmbedder(data / "models")
+    index = SqliteIndex(data / "index.db", data / "images", embedder.name)
+    return App(
+        SourceService(*parts), IngestService(*parts), items, analysis, library,
+        IndexService(sources, items, notes, index, embedder, pictures or ImageFetcher(vault_path())),
+        SearchService(library, index, embedder, profile), GraphService(library, index),
+    )

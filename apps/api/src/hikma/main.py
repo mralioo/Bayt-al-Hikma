@@ -1,4 +1,4 @@
-"""hikma serve | worker | ingest | analyse"""
+"""hikma serve | worker | ingest | analyse | index"""
 
 import argparse
 import logging
@@ -15,6 +15,7 @@ def main() -> None:
     serve.add_argument("--port", type=int, default=8020)
     sub.add_parser("worker", help="fetch sources when they are due")
     sub.add_parser("ingest", help="fetch every enabled source once, now")
+    sub.add_parser("index", help="make everything searchable now")
     sub.add_parser("analyse", help="rate the next items now")
     a = p.parse_args()
 
@@ -33,9 +34,13 @@ def main() -> None:
                 load_env()
                 app.ingest.run_due(datetime.now(UTC))
                 app.analysis.run_batch(datetime.now(UTC))
+                app.index.run_batch(datetime.now(UTC))
             except Exception:
                 logging.getLogger("hikma").exception("worker round failed")
             time.sleep(5)
+    elif a.command == "index":
+        app.index.run_batch(datetime.now(UTC), seconds=float("inf"))
+        print(app.index.status())
     elif a.command == "analyse":
         print(f"{app.analysis.run_batch(datetime.now(UTC))} rated. {app.analysis.status()['message']}")
     else:

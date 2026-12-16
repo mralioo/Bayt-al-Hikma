@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { call, day, itemPath, type Item, type Note, type NoteRef, type Status, type Verdict } from "./api";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { call, day, itemPath, type Graph, type GraphNode, type IndexStatus, type Item, type Note, type NoteRef, type Status, type Verdict } from "./api";
 import { NoteEditor, Reader } from "./Editor";
+import { RelatedPanel, SearchPane } from "./Search";
+
+const GraphView = lazy(() => import("./Graph").then(m => ({ default: m.GraphView })));
+const GraphPane = lazy(() => import("./Graph").then(m => ({ default: m.GraphPane })));
 
 type Filter = { kind: "verdict"; value: Verdict | "unrated" | "all" } | { kind: "category" | "source" | "topic"; value: string };
+type View = "library" | "search" | "graph";
 type Open = { kind: "item"; item: Item } | { kind: "note"; note: Note; load: number } | { kind: "interests"; text: string } | null;
 
 const VERDICTS: { value: Verdict; label: string; key: string }[] = [
@@ -22,14 +27,17 @@ export function App() {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open>(null);
   const [problem, setProblem] = useState("");
+  const [view, setView] = useState<View>("library"), [index, setIndex] = useState<IndexStatus | null>(null);
+  const [wanted, setWanted] = useState(""); // the words in the search box
+  const [graph, setGraph] = useState<Graph | null>(null), [picked, setPicked] = useState(""), [hidden, setHidden] = useState(new Set<GraphNode["kind"]>());
   const request = useRef(0), chosen = useRef(false);
 
   const attempt = useCallback(async (work: () => Promise<void>) => {
     try { setProblem(""); await work(); } catch (e) { setProblem((e as Error).message); }
   }, []);
   const refresh = useCallback(async () => {
-    const [i, n, s] = await Promise.all([call<Item[]>("GET", "library"), call<NoteRef[]>("GET", "notes"), call<Status>("GET", "analysis")]);
-    setItems(i); setNotes(n); setStatus(s);
+    const [i, n, s, x] = await Promise.all([call<Item[]>("GET", "library"), call<NoteRef[]>("GET", "notes"), call<Status>("GET", "analysis"), call<IndexStatus>("GET", "index")]);
+    setItems(i); setNotes(n); setStatus(s); setIndex(x);
     // Before anything is rated, "Signal" would be an empty first impression.
     if (!chosen.current && !i.some(x => x.verdict === "signal")) setFilter({ kind: "verdict", value: "all" });
     chosen.current ||= i.length > 0;
@@ -43,11 +51,32 @@ export function App() {
   /** Only the newest click may change what is open. */
   const show = useCallback((load: () => Promise<Open>) => {
     const mine = ++request.current;
-    return attempt(async () => { const next = await load(); if (mine === request.current) setOpen(next); });
+    return attempt(async () => {
+      const next = await load();
+      if (mine !== request.current) return;
+      setOpen(next);
+      // The address always names what is open, so it can be linked to.
+      const id = next?.kind === "item" ? next.item.id : next?.kind === "note" ? `note:${next.note.path}` : "";
+      history.replaceState(null, "", id ? `#${encodeURIComponent(id)}` : location.pathname);
+    });
   }, []);
-  const openItem = (i: Item) => show(async () => ({ kind: "item", item: await call<Item>("GET", itemPath(i)) }));
+  const openItem = (i: { id: string }) => show(async () => ({ kind: "item", item: await call<Item>("GET", itemPath(i)) }));
   const openNote = (path: string) => show(async () => ({ kind: "note", note: await call<Note>("GET", `note?path=${encodeURIComponent(path)}`), load: Date.now() }));
-  const choose = (f: Filter) => { chosen.current = true; setFilter(f); };
+  const openId = (id: string) => { if (id.startsWith("note:")) openNote(id.slice(5)); else if (id.startsWith("item:")) openItem({ id }); };
+  const followLink = useRef(openId);
+  followLink.current = openId;
+  useEffect(() => {
+    const follow = () => { try { followLink.current(decodeURIComponent(location.hash.slice(1))); } catch { /* not one of our links */ } };
+    follow();
+    addEventListener("hashchange", follow);
+    return () => removeEventListener("hashchange", follow);
+  }, []);
+  const choose = (f: Filter) => { chosen.current = true; setFilter(f); setView("library"); };
+  const close = () => { request.current++; setOpen(null); history.replaceState(null, "", location.pathname); };
+  const go = (v: View) => {
+    setView(v);
+    if (v === "graph") { close(); attempt(async () => setGraph(await call<Graph>("GET", "graph"))); }
+  };
 
   const judge = (i: Item, verdict: Verdict) => attempt(async () => {
     const item = await call<Item>("PUT", `${itemPath(i)}/verdict`, { verdict });
@@ -78,7 +107,7 @@ export function App() {
     const t = e.target as HTMLElement;
     if (e.ctrlKey || e.metaKey || e.altKey || t.closest("input, textarea, select") || (t.isContentEditable && open?.kind !== "item")) return;
     const current = open?.kind === "item" ? open.item : null, at = flat.findIndex(i => i.id === current?.id);
-    const next = e.key === "j" ? flat[at + 1] : e.key === "k" ? flat[at - 1] : undefined;
+    const next = view !== "library" ? undefined : e.key === "j" ? flat[at + 1] : e.key === "k" ? flat[at - 1] : undefined;
     const verdict = VERDICTS.find(v => v.key === e.key)?.value;
     if (next) { openItem(next); document.getElementById(next.id)?.scrollIntoView({ block: "nearest" }); }
     else if (current && verdict) judge(current, verdict);
@@ -93,10 +122,13 @@ export function App() {
   }, []);
 
   if (!items) return <p className="blank" role="status">{problem || "Opening the library..."}</p>;
-  return <div className={open ? "app reading" : "app"}>
-    <Sidebar {...{ items, notes, status, filter, choose, openNote, newNote }} current={open?.kind === "note" ? open.note.path : ""}
+  const id = open?.kind === "item" ? open.item.id : open?.kind === "note" ? `note:${open.note.path}` : "";
+  return <div className={`app on-${view}${open ? " reading" : ""}`}>
+    <Sidebar {...{ items, notes, status, filter, choose, openNote, newNote, view, go }} current={open?.kind === "note" ? open.note.path : ""}
       openInterests={() => show(async () => ({ kind: "interests", text: (await call<{ text: string }>("GET", "interests")).text }))} />
-    <section className="list" aria-label="Items">
+    {view === "search" && <SearchPane query={wanted} setQuery={setWanted} index={index} current={id} />}
+    {view === "graph" && <Suspense fallback={<section className="list" />}>{graph ? <GraphPane graph={graph} picked={picked} pick={setPicked} /> : <section className="list"><p className="blank">{problem || "Drawing the graph..."}</p></section>}</Suspense>}
+    {view === "library" && <section className="list" aria-label="Items">
       <input type="search" placeholder="Filter these items" aria-label="Filter these items" value={query} onChange={e => setQuery(e.target.value)} />
       {problem && <p className="bad" role="alert">{problem}</p>}
       {!items.length && <p className="blank">Nothing here yet. <a href="/sources">Add your first source</a>, such as a newsletter.</p>}
@@ -109,12 +141,15 @@ export function App() {
             <small>{[i.source_name, day(i.date), i.note && "kept", i.private && "private"].filter(Boolean).join(" · ")}</small></span>
         </button>)}
       </div>)}
-    </section>
+    </section>}
     <main>
-      {open && <button className="back" onClick={() => { request.current++; setOpen(null); }}>← Back to the list</button>}
-      {!open && <div className="blank"><p>Choose something to read.</p><p><kbd>J</kbd> <kbd>K</kbd> next and previous · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> signal, maybe, noise · <kbd>S</kbd> keep as note</p></div>}
+      {open && <button className="back" onClick={close}>← Back</button>}
+      {problem && view !== "library" && <p className="bad save" role="alert">{problem}</p>}
+      {view === "graph" && graph && !open && <Suspense>{<GraphView graph={graph} picked={picked} pick={setPicked} hidden={hidden} toggle={k => setHidden(h => { const n = new Set(h); if (!n.delete(k)) n.add(k); return n; })} />}</Suspense>}
+      {!open && view !== "graph" && <div className="blank"><p>Choose something to read.</p><p><kbd>J</kbd> <kbd>K</kbd> next and previous · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> signal, maybe, noise · <kbd>S</kbd> keep as note</p></div>}
       {open?.kind === "item" && <ItemView item={open.item} judge={judge} keep={keep} openNote={openNote} topic={t => choose({ kind: "topic", value: t })} />}
       {open?.kind === "note" && <NoteEditor key={open.note.path + open.load} note={open.note} notes={notes} onOpen={openNote} onReload={() => openNote(open.note.path)} />}
+      {id && <RelatedPanel id={id} rated={open?.kind !== "item" || !!open.item.verdict} />}
       {open?.kind === "interests" && <Interests text={open.text} />}
     </main>
   </div>;
@@ -126,12 +161,13 @@ function Score({ item }: { item: Item }) {
   </span>;
 }
 
-function Sidebar({ items, notes, status, filter, choose, openNote, newNote, current, openInterests }: {
+function Sidebar({ items, notes, status, filter, choose, openNote, newNote, current, openInterests, view, go }: {
+  view: View; go: (v: View) => void;
   items: Item[]; notes: NoteRef[]; status: Status | null; filter: Filter; choose: (f: Filter) => void;
   openNote: (path: string) => void; newNote: () => void; current: string; openInterests: () => void;
 }) {
   const entry = (f: Filter, label: string, count: number | string, extra?: React.ReactNode) =>
-    <button key={f.kind + f.value} aria-current={filter.kind === f.kind && filter.value === f.value} onClick={() => choose(f)}><span>{label}</span><small>{count}</small>{extra}</button>;
+    <button key={f.kind + f.value} aria-current={view === "library" && filter.kind === f.kind && filter.value === f.value} onClick={() => choose(f)}><span>{label}</span><small>{count}</small>{extra}</button>;
   const count = (f: Filter) => items.filter(i => matches(i, f)).length;
   const categories = [...new Set(items.filter(i => i.category && i.verdict !== "noise").map(i => i.category!))].sort();
   const sources = Object.values(Object.groupBy(items, i => i.source_id)) as Item[][];
@@ -139,6 +175,9 @@ function Sidebar({ items, notes, status, filter, choose, openNote, newNote, curr
 
   return <nav aria-label="Library">
     <h1>Bayt al-Hikma <span lang="ar" dir="rtl">بيت الحكمة</span></h1>
+    <button aria-current={view === "search"} onClick={() => go("search")}><span>Search</span></button>
+    <button aria-current={view === "graph"} onClick={() => go("graph")}><span>Knowledge graph</span></button>
+    <h2>Inbox</h2>
     {VERDICTS.map(v => entry({ kind: "verdict", value: v.value }, v.label, count({ kind: "verdict", value: v.value }), <i className={`dot ${v.value}`} />))}
     {entry({ kind: "verdict", value: "unrated" }, "Not rated", count({ kind: "verdict", value: "unrated" }), <i className="dot unrated" />)}
     {entry({ kind: "verdict", value: "all" }, "Everything", items.length, <i className="dot all" />)}
