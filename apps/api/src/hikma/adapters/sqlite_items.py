@@ -1,14 +1,15 @@
 """Items and run state in SQLite. A cache: it can be deleted and fetched again."""
 
+import json
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import madina_qamus as qamus
 
-from ..domain.models import Item, SourceState
+from ..domain.models import Analysis, Item, NotFound, Pending, SourceState, verdict_for
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
@@ -22,6 +23,13 @@ CREATE INDEX IF NOT EXISTS items_by_date ON items (COALESCE(published, created) 
 CREATE TABLE IF NOT EXISTS source_state (
     source_id TEXT PRIMARY KEY, last_run TEXT, last_error TEXT NOT NULL DEFAULT '',
     sync_requested INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS analyses (
+    item_id TEXT PRIMARY KEY, score INTEGER, category TEXT NOT NULL, topics TEXT NOT NULL,
+    summary TEXT NOT NULL, why TEXT NOT NULL, model TEXT NOT NULL, created TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runs (
+    started TEXT NOT NULL, model TEXT NOT NULL, items INTEGER NOT NULL, cost_usd REAL NOT NULL, error TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS spend (month TEXT PRIMARY KEY, usd REAL NOT NULL);
 """
@@ -89,6 +97,7 @@ class SqliteItems:
 
     def remove_source(self, source_id: str) -> None:
         with self._db() as db:
+            db.execute("DELETE FROM analyses WHERE item_id IN (SELECT id FROM items WHERE source_id = ?)", (source_id,))
             db.execute("DELETE FROM items WHERE source_id = ?", (source_id,))
             db.execute("DELETE FROM source_state WHERE source_id = ?", (source_id,))
 
@@ -121,6 +130,68 @@ class SqliteItems:
 
     def end_run(self, source_id: str, error: str) -> None:
         self._set(source_id, last_error=error)
+
+    # --- analyses
+
+    def pending(self, source_ids: list[str], since_days: int, limit: int) -> list[tuple[str, Pending]]:
+        """Newest items without a rating, or changed since they were rated, with their source id."""
+        since = _utc(datetime.now(UTC) - timedelta(days=since_days))
+        marks = ", ".join("?" * len(source_ids))
+        with self._db() as db:
+            rows = db.execute(
+                f"""SELECT i.* FROM items i LEFT JOIN analyses a ON a.item_id = i.id
+                    WHERE i.source_id IN ({marks}) AND COALESCE(i.published, i.created) >= ?
+                      AND (a.item_id IS NULL OR i.updated > a.created)
+                    ORDER BY COALESCE(i.published, i.created) DESC LIMIT ?""",
+                (*source_ids, since, limit),
+            ).fetchall()
+        return [(r["source_id"], Pending(r["id"], r["title"], r["text"], "")) for r in rows]
+
+    def save_analyses(self, analyses: list[Analysis]) -> None:
+        with self._db() as db:
+            db.executemany(
+                "INSERT OR REPLACE INTO analyses VALUES (?,?,?,?,?,?,?,?)",
+                [(a.item_id, a.score, a.category, json.dumps(a.topics), a.summary, a.why, a.model, _now()) for a in analyses],
+            )
+
+    def log_run(self, model: str, items: int, cost_usd: float, error: str) -> None:
+        with self._db() as db:
+            db.execute("INSERT INTO runs VALUES (?,?,?,?,?)", (_now(), model, items, cost_usd, error))
+
+    def ai_spent_this_month(self) -> float:
+        with self._db() as db:
+            return db.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM runs WHERE started LIKE ?", (_now()[:7] + "%",)).fetchone()[0]
+
+    def last_run(self) -> dict | None:
+        with self._db() as db:
+            row = db.execute("SELECT * FROM runs ORDER BY rowid DESC LIMIT 1").fetchone()
+        return dict(row) if row else None
+
+    def library(self, limit: int) -> list[dict]:
+        """Items with their ratings, without the text."""
+        with self._db() as db:
+            rows = db.execute(
+                """SELECT i.id, i.source_id, i.title, i.author, i.url, COALESCE(i.published, i.created) AS date,
+                          a.score, a.category, a.topics, a.summary, a.why, a.model
+                   FROM items i LEFT JOIN analyses a ON a.item_id = i.id ORDER BY date DESC LIMIT ?""", (limit,),
+            ).fetchall()
+        return [self._rated(dict(r)) for r in rows]
+
+    def item(self, item_id: str) -> dict:
+        with self._db() as db:
+            row = db.execute(
+                """SELECT i.*, COALESCE(i.published, i.created) AS date, a.score, a.category, a.topics, a.summary, a.why, a.model
+                   FROM items i LEFT JOIN analyses a ON a.item_id = i.id WHERE i.id = ?""", (item_id,),
+            ).fetchone()
+        if not row:
+            raise NotFound("item not found")
+        return self._rated(dict(row))
+
+    @staticmethod
+    def _rated(row: dict) -> dict:
+        row["topics"] = json.loads(row["topics"] or "[]")
+        row["verdict"] = verdict_for(row["score"]) if row["score"] is not None else None
+        return row
 
     def spent_this_month(self) -> float:
         with self._db() as db:

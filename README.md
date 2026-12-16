@@ -39,6 +39,10 @@ Knowledge is spread across chat groups, social feeds, newsletters and notes. Bay
 
 Your Obsidian vault is the source of truth. Every AI output is a plain Markdown note with frontmatter, so nothing is locked inside the app.
 
+## What works today
+
+Sources (feeds, newsletters by IMAP, folders, X Lists), a worker that fetches them, ratings by a model, and a reader with an Obsidian-style editor over your vault. It needs Python, uv, Node and pnpm, but no Docker. Run it with `make` in [Madinat al-Salam](https://github.com/mralioo/Madinat-al-Salam), and see [apps/api](apps/api/README.md) for details. The rest of this page describes the full design, including parts that are not built yet.
+
 ## Features
 
 | Area | What it does | Status |

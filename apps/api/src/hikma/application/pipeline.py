@@ -47,6 +47,27 @@ def html_to_text(html: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
+def html_to_markdown(html: str, images: bool = False) -> str:
+    """Keep headings, lists, links and code, so that an article reads well in the editor."""
+    from bs4 import BeautifulSoup
+    from markdownify import MarkdownConverter
+
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["script", "style", "head", "title", "template", *([] if images else ["img"])]):
+        tag.decompose()
+    for link in soup("a"):
+        if not str(link.get("href", "")).startswith(("http://", "https://")):
+            link.unwrap()
+    # Newsletters use tables for layout. A real table has header cells.
+    for table in soup("table"):
+        if not table.find("th"):
+            for tag in [*table(["tbody", "thead", "tr", "td"]), table]:
+                tag.name = "div"
+    text = MarkdownConverter(heading_style="ATX", bullets="-", wrap=False).convert_soup(soup)
+    text = re.sub(r"[\u200b\u200c\xad\u034f]+", "", text).replace("\xa0", " ")
+    return re.sub(r"\n\s*\n\s*\n+", "\n\n", text).strip()
+
+
 def normalize(items: Iterable[Item]) -> Iterator[Item]:
     for item in items:
         item.text = item.text.strip()

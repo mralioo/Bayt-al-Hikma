@@ -6,10 +6,16 @@ from pathlib import Path
 
 from madina_usul import vault_path
 
+from .adapters.claude_analyst import ClaudeAnalyst
 from .adapters.connectors import CONNECTORS
 from .adapters.file_secrets import FileSecrets
+from .adapters.ollama_analyst import OllamaAnalyst
 from .adapters.sqlite_items import SqliteItems
 from .adapters.vault_sources import VaultSources
+from .adapters.vault_notes import VaultNotes
+from .adapters.vault_profile import VaultProfile
+from .application.analysis import AnalysisService
+from .application.library import Library
 from .application.services import Fetcher, IngestService, SourceService
 
 
@@ -18,12 +24,43 @@ class App:
     sources: SourceService
     ingest: IngestService
     items: SqliteItems
+    analysis: AnalysisService
+    library: Library
+
+    def status(self) -> dict:
+        load_env()
+        return self.analysis.status()
 
 
-def build(connectors=CONNECTORS) -> App:
+_repo = Path(__file__).resolve().parents[4]
+ENV_FILES = [_repo / ".env", _repo.parent / ".env"]  # this repo, or the city around it
+OURS = ("ANTHROPIC_", "HIKMA_", "MADINA_")
+_at_start = frozenset(os.environ)
+
+
+def load_env() -> None:
+    """Read the .env files; the first one wins. Called again by the worker, so a new key works without a restart.
+
+    Variables set outside the file win.
+    """
+    if "HIKMA_NO_ENV_FILE" in os.environ:
+        return
+    lines = [line for f in reversed(ENV_FILES) if f.is_file() for line in f.read_text(encoding="utf-8").splitlines()]
+    for line in lines:
+        name, found, value = line.strip().removeprefix("export ").partition("=")
+        name, value = name.strip(), value.strip().strip("\"'")
+        if found and value and name.startswith(OURS) and name not in _at_start:
+            os.environ[name] = value
+
+
+def build(connectors=CONNECTORS, analysts=None) -> App:
+    load_env()
     env = os.environ.get
     data = Path(env("HIKMA_DATA") or "~/.local/share/hikma").expanduser()
     items = SqliteItems(data / "hikma.db")
     fetcher = Fetcher(connectors, items, float(env("HIKMA_PAID_SOURCES_USD") or 10))
-    parts = VaultSources(vault_path()), items, FileSecrets(data / "secrets.json"), fetcher
-    return App(SourceService(*parts), IngestService(*parts), items)
+    sources, profile, notes = VaultSources(vault_path()), VaultProfile(vault_path()), VaultNotes(vault_path())
+    parts = sources, items, FileSecrets(data / "secrets.json"), fetcher
+    analysts = [ClaudeAnalyst(), OllamaAnalyst()] if analysts is None else analysts
+    analysis = AnalysisService(sources, items, profile, analysts, float(env("HIKMA_AI_USD") or 10))
+    return App(SourceService(*parts), IngestService(*parts), items, analysis, Library(sources, items, profile, notes))

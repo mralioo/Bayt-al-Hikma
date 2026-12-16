@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from ...application.pipeline import html_to_text
+from ...application.pipeline import html_to_markdown
 from ...domain.models import HikmaError, Item
 
 MAX_BYTES = 1_000_000
@@ -64,7 +64,7 @@ class FolderConnector:
             except OSError:
                 continue
             if path.suffix.lower() in (".html", ".htm"):
-                text = html_to_text(text)
+                text = html_to_markdown(text)
             items.append(Item(
                 external_id=path.relative_to(root).as_posix(), title=path.stem, text=text,
                 published=datetime.fromtimestamp(mtime, UTC),

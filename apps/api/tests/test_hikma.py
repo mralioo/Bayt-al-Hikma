@@ -55,12 +55,13 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("HIKMA_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("HIKMA_PAID_SOURCES_USD", "0.1")  # 20 posts
     fakes = {"rss": RssConnector(httpx.MockTransport(web)), "x": XListConnector(httpx.MockTransport(x_api))}
-    return build(CONNECTORS | fakes)
+    monkeypatch.setenv("HIKMA_NO_ENV_FILE", "1")  # tests never use the real key
+    return build(CONNECTORS | fakes, analysts=[])
 
 
 @pytest.fixture
 def api(app):
-    return TestClient(create_api(app.sources, app.items), base_url="http://localhost")
+    return TestClient(create_api(app), base_url="http://localhost")
 
 
 def due(app, **later):

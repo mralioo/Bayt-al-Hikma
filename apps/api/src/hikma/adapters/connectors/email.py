@@ -6,7 +6,7 @@ from email.utils import parseaddr
 
 from pydantic import BaseModel, Field, SecretStr
 
-from ...application.pipeline import html_to_text
+from ...application.pipeline import html_to_markdown
 from ...domain.models import HikmaError, Item
 
 # Not strftime: IMAP needs English month names whatever the system language is.
@@ -77,7 +77,7 @@ class EmailConnector:
             except (LookupError, UnicodeError):  # unknown or wrong charset
                 text = (part.get_payload(decode=True) or b"").decode("utf-8", "replace")
             if part.get_content_type() == "text/html":
-                text = html_to_text(text)
+                text = html_to_markdown(text)  # without images: they tell the sender you opened it
         name, address = parseaddr(str(mail["From"] or ""))
         try:
             when = mail["Date"].datetime
@@ -86,4 +86,5 @@ class EmailConnector:
             when = None
         subject = str(mail["Subject"] or "")
         key = str(mail["Message-ID"] or "").strip() or f"{address}|{subject}|{when or datetime.min}"
+        text = text.replace("![", "[")  # plain text can carry a Markdown image as well
         return Item(external_id=key, title=subject, text=text, author=name or address, published=when)

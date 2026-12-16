@@ -12,6 +12,14 @@ class NotFound(HikmaError):
     pass
 
 
+class Conflict(HikmaError):
+    pass
+
+
+class AnalystRefused(HikmaError):
+    """The model answered, but not with usable ratings. Trying again would cost money for nothing."""
+
+
 @dataclass
 class Source:
     id: str
@@ -35,6 +43,46 @@ class Item:
     author: str = ""
     published: datetime | None = None
     source_id: str = ""
+
+
+VERDICTS = ("signal", "maybe", "noise")
+CATEGORIES = (
+    "AI & agents", "Engineering", "Research", "Tools", "Security", "Startups & business", "Society", "Personal", "Other",
+)
+
+
+def verdict_for(score: int) -> str:
+    return "signal" if score >= 7 else "maybe" if score >= 4 else "noise"
+
+
+@dataclass
+class Analysis:
+    """A model's opinion of one item."""
+
+    item_id: str
+    score: int | None  # 0 to 10; None if the model could not rate it
+    category: str = "Other"
+    topics: list[str] = field(default_factory=list)
+    summary: str = ""
+    why: str = ""
+    model: str = ""
+
+
+@dataclass
+class Correction:
+    """You disagreed with, or confirmed, a verdict. Later ratings learn from it."""
+
+    title: str
+    verdict: str
+    source_id: str = ""
+
+
+@dataclass
+class Pending:
+    id: str
+    title: str
+    text: str
+    source_name: str
 
 
 @dataclass

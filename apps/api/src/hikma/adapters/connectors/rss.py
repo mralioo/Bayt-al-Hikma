@@ -7,7 +7,7 @@ import feedparser
 import httpx
 from pydantic import BaseModel, Field, HttpUrl
 
-from ...application.pipeline import html_to_text
+from ...application.pipeline import html_to_markdown, html_to_text
 from ...domain.models import HikmaError, Item
 
 
@@ -66,6 +66,6 @@ class RssConnector:
         link = entry.get("link", "")
         return Item(
             external_id=entry.get("id") or link or entry.get("title", ""),
-            title=html_to_text(entry.get("title", "")), text=html_to_text(html), url=link,
+            title=html_to_text(entry.get("title", "")), text=html_to_markdown(html, images=True), url=link,
             author=entry.get("author", ""), published=datetime.fromtimestamp(timegm(when), UTC) if when else None,
         )

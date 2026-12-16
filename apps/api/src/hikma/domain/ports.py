@@ -5,7 +5,7 @@ from typing import ClassVar, Protocol
 
 from pydantic import BaseModel
 
-from .models import Item, Source, SourceState
+from .models import Analysis, Correction, Item, Pending, Source, SourceState
 
 
 class Connector(Protocol):
@@ -51,6 +51,37 @@ class ItemStore(Protocol):
     def end_run(self, source_id: str, error: str) -> None: ...
     def spent_this_month(self) -> float: ...
     def add_spend(self, usd: float) -> None: ...
+
+
+class Analyst(Protocol):
+    """Rates items. `cloud` says whether the text leaves this machine."""
+
+    cloud: bool
+    name: str
+    batch: int  # how many items it can rate well at once
+
+    def ready(self) -> bool: ...
+
+    def rate(self, items: list[Pending], interests: str, corrections: list[Correction]) -> tuple[list[Analysis], float]:
+        """Return the ratings and their cost in USD. Raise AnalystRefused if this content cannot be rated."""
+        ...
+
+
+class AnalysisStore(Protocol):
+    def pending(self, source_ids: list[str], since_days: int, limit: int) -> list[tuple[str, Pending]]: ...
+    def save_analyses(self, analyses: list[Analysis]) -> None: ...
+    def log_run(self, model: str, items: int, cost_usd: float, error: str) -> None: ...
+    def ai_spent_this_month(self) -> float: ...
+
+
+class Profile(Protocol):
+    """What you care about, kept in the vault."""
+
+    def interests(self) -> str: ...
+    def set_interests(self, text: str) -> None: ...
+    def corrections(self) -> list[Correction]: ...
+    def correct(self, item_id: str, correction: Correction) -> None: ...
+    def verdicts(self) -> dict[str, str]: ...
 
 
 class SecretStore(Protocol):

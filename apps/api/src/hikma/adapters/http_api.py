@@ -1,18 +1,21 @@
 """HTTP API and the page that uses it. For this machine only: there is no login."""
 
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from madina_usul.web import protect
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..application.services import SourceService
-from ..domain.models import HikmaError, NotFound
-from ..domain.ports import ItemStore
+from ..domain.models import VERDICTS, Conflict, HikmaError, NotFound
 
-PAGE = Path(__file__).parent.parent / "static" / "index.html"
+if TYPE_CHECKING:
+    from ..bootstrap import App
+
+SOURCES_PAGE = Path(__file__).parent.parent / "static" / "sources.html"
+READER = Path(__file__).resolve().parents[4] / "web" / "dist"
 Name = Annotated[str, Field(min_length=1, max_length=100)]
 Interval = Annotated[int, Field(ge=1, le=60 * 24 * 30)]
 
@@ -43,18 +46,37 @@ class SourceChanges(Body):
     interval_minutes: Interval = None
 
 
-def create_api(sources: SourceService, items: ItemStore) -> FastAPI:
+class Judgement(Body):
+    verdict: Literal[VERDICTS]
+
+
+class Interests(Body):
+    text: Annotated[str, Field(max_length=20_000)]
+
+
+class NewNote(Body):
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class NoteText(Body):
+    path: str
+    body: str
+    version: str
+
+
+def create_api(app: "App", reader: Path = READER) -> FastAPI:
+    sources, items, library = app.sources, app.items, app.library
     api = FastAPI(title="Bayt al-Hikma")
 
     protect(api)
 
     @api.exception_handler(HikmaError)
     async def show_error(_, error: HikmaError):
-        return JSONResponse({"detail": str(error)}, 404 if isinstance(error, NotFound) else 400)
+        return JSONResponse({"detail": str(error)}, 404 if isinstance(error, NotFound) else 409 if isinstance(error, Conflict) else 400)
 
-    @api.get("/", include_in_schema=False)
-    def page():
-        return FileResponse(PAGE)
+    @api.get("/sources", include_in_schema=False)
+    def sources_page():
+        return FileResponse(SOURCES_PAGE)
 
     @api.get("/api/connectors")
     def connectors():
@@ -93,4 +115,52 @@ def create_api(sources: SourceService, items: ItemStore) -> FastAPI:
     def spending():
         return {"spent_usd": items.spent_this_month(), "budget_usd": sources.fetcher.budget}
 
+    @api.get("/api/library")
+    def overview(limit: Annotated[int, Query(ge=1, le=2000)] = 500):
+        return library.overview(limit)
+
+    @api.get("/api/library/{item_id}")
+    def item(item_id: str):
+        return library.item(item_id)
+
+    @api.put("/api/library/{item_id}/verdict")
+    def judge(item_id: str, body: Judgement):
+        return library.judge(item_id, body.verdict)
+
+    @api.post("/api/library/{item_id}/keep", status_code=201)
+    def keep(item_id: str):
+        return library.keep(item_id)
+
+    @api.get("/api/analysis")
+    def analysis():
+        return app.status()
+
+    @api.get("/api/interests")
+    def interests():
+        return {"text": library.profile.interests()}
+
+    @api.put("/api/interests", status_code=204)
+    def set_interests(body: Interests):
+        library.profile.set_interests(body.text)
+
+    @api.get("/api/notes")
+    def notes():
+        return library.notes.list()
+
+    @api.post("/api/notes", status_code=201)
+    def add_note(body: NewNote):
+        return library.notes.create("Inbox", body.title, f"\n# {body.title}\n\n", type="topic", ai_generated=False)
+
+    @api.get("/api/note")
+    def note(path: str):
+        return library.notes.read(path)
+
+    @api.put("/api/note")
+    def write_note(body: NoteText):
+        return library.notes.write(body.path, body.body, body.version)
+
+    if reader.is_dir():
+        api.mount("/", StaticFiles(directory=reader, html=True))
+    else:  # the reader is not built: sources still work
+        api.get("/", include_in_schema=False)(lambda: RedirectResponse("/sources"))
     return api

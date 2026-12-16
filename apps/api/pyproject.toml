@@ -3,7 +3,15 @@ name = "madina-bayt-al-hikma"
 version = "0.1.0"
 description = "Bayt al-Hikma: sources, ingestion pipeline and API"
 requires-python = ">=3.12"
-dependencies = ["madina-qamus", "madina-usul", "fastapi>=0.115", "httpx>=0.27", "feedparser>=6"]
+dependencies = [
+    "madina-qamus",
+    "madina-usul",
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "feedparser>=6",
+    "anthropic>=2.21.0",
+    "markdownify>=1.2.4",
+]
 
 [project.scripts]
 hikma = "hikma.main:main"
