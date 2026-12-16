@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bayt al-Hikma</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f7f6f2, #16191b); --card: light-dark(#fff, #1f2427);
+  --ink: light-dark(#1d2426, #e8e6e0); --soft: light-dark(#5c686b, #a0aaac); --line: light-dark(#dcdad2, #343b3f);
+  --main: light-dark(#0f5e63, #67bfc2); --on: light-dark(#fff, #10201f); --bad: light-dark(#a3301f, #f0917f); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 64px; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; }
+h1 { font-size: 24px; margin: 0; } h2 { font-size: 18px; margin: 0 0 12px; } h3 { font-size: 16px; margin: 0; }
+.columns { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; }
+@media (max-width: 800px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; }
+.soft { color: var(--soft); font-size: 14px; } .bad { color: var(--bad); font-size: 14px; }
+.wrap { overflow-wrap: anywhere; }
+p { margin: 4px 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+button.main { background: var(--main); border-color: var(--main); color: var(--on); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
+a { color: var(--main); }
+dialog { width: min(560px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); padding: 20px; }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+label { display: block; margin-top: 14px; font-size: 14px; font-weight: 600; }
+label.check { display: flex; gap: 8px; align-items: baseline; }
+input:not([type=checkbox]), select { width: 100%; margin-top: 4px; padding: 8px; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.item summary { cursor: pointer; }
+.item pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 400px; overflow: auto; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Bayt al-Hikma <span lang="ar" dir="rtl">بيت الحكمة</span></h1>
+    <button class="main" id="add">Add source</button>
+  </header>
+  <p id="problem" class="bad" role="alert"></p>
+  <div class="columns">
+    <section><h2>Sources</h2><div id="sources"></div></section>
+    <section><h2 id="items-title">Latest items</h2><div id="items"></div></section>
+  </div>
+</main>
+
+<dialog id="dialog" aria-labelledby="form-title">
+  <form id="form">
+    <h2 id="form-title"></h2>
+    <div id="fields"></div>
+    <div id="result" role="status"></div>
+    <div class="row">
+      <button type="button" id="test">Test</button>
+      <button class="main" id="save">Save</button>
+      <button type="button" id="cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// All text goes in through textContent: feeds and mails are untrusted.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(c => c != null));
+  return node;
+}
+
+async function call(method, path, body) {
+  const r = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body && JSON.stringify(body),
+  });
+  if (r.ok) return r.status === 204 || r.status === 202 ? null : r.json();
+  const { detail } = await r.json().catch(() => ({ detail: `Error ${r.status}` }));
+  throw new Error(Array.isArray(detail) ? detail.map(d => `${d.loc.at(-1)}: ${d.msg}`).join("; ") : detail);
+}
+
+const when = t => t ? new Date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+const OFFLINE = "The server is not answering.";
+let connectors = [], sources = [], editing = null, shown = null, lastSources = "", lastItems = "";
+
+async function act(work) {
+  try {
+    $("problem").textContent = "";
+    await work();
+    await refresh();
+  } catch (e) {
+    $("problem").textContent = e.message;
+  }
+}
+
+const button = (text, work, name) =>
+  el("button", { type: "button", textContent: text, ariaLabel: `${text} ${name}`, onclick: () => act(work) });
+
+function sourceCard(s) {
+  const c = connectors.find(c => c.kind === s.kind), st = s.state;
+  const url = `/api/sources/${encodeURIComponent(s.id)}`;
+  const status = st.sync_requested ? "Waiting for the worker" : st.last_run ? `Last run ${when(st.last_run)}` : "Not fetched yet";
+  const facts = [c?.label ?? `${s.kind}: no such connector`, s.private ? "private" : null, s.enabled ? null : "paused", `${st.item_count} items`];
+  return el("div", { className: "card" },
+    el("h3", { className: "wrap", textContent: s.name }),
+    el("p", { className: "soft wrap", textContent: s.uri }),
+    el("p", { className: "soft", textContent: facts.filter(Boolean).join(" · ") }),
+    el("p", { className: "soft", textContent: status }),
+    st.last_error ? el("p", { className: "bad wrap", textContent: st.last_error }) : null,
+    el("div", { className: "row" },
+      button("Show", async () => { shown = s; }, s.name),
+      button("Sync", () => call("POST", `${url}/sync`), s.name),
+      c ? button("Edit", async () => openForm(s), s.name) : null,
+      button(s.enabled ? "Pause" : "Resume", () => call("PATCH", url, { enabled: !s.enabled }), s.name),
+      button("Delete", async () => {
+        if (!confirm(`Delete "${s.name}" and its ${st.item_count} stored items? The original files, mails or posts stay.`)) return;
+        await call("DELETE", url);
+        if (shown?.id === s.id) shown = null;
+      }, s.name)));
+}
+
+function itemCard(i) {
+  const from = sources.find(s => s.id === i.from)?.name;
+  return el("details", { className: "card item" },
+    el("summary", { className: "wrap" }, i.title,
+      el("div", { className: "soft", textContent: [from, i.author, when(i.published)].filter(Boolean).join(" · ") })),
+    i.url ? el("a", { href: i.url, target: "_blank", rel: "noreferrer", textContent: "Open original" }) : null,
+    el("pre", { textContent: i.text || "No text" }));
+}
+
+async function refresh() {
+  sources = await call("GET", "/api/sources");
+  const items = await call("GET", "/api/items" + (shown ? `?source=${encodeURIComponent(shown.id)}` : ""));
+  // Redraw only on change, so open items and keyboard focus survive the timer.
+  const a = JSON.stringify(sources), b = JSON.stringify([shown?.id, items]);
+  if (a !== lastSources) {
+    const empty = el("p", { className: "soft", textContent: "No sources yet. Add your first newsletter or notes folder." });
+    $("sources").replaceChildren(...(sources.length ? sources.map(sourceCard) : [empty]));
+  }
+  if (b !== lastItems) {
+    $("items-title").textContent = shown ? `Items from ${shown.name}` : "Latest items";
+    const all = el("div", { className: "row", style: "margin:0 0 12px" }, button("Show all", async () => { shown = null; }, "sources"));
+    const empty = el("p", { className: "soft", textContent: "Nothing here yet." });
+    $("items").replaceChildren(...(shown ? [all] : []), ...(items.length ? items.map(itemCard) : [empty]));
+  }
+  lastSources = a;
+  lastItems = b;
+}
+
+function field(id, title, props, hint) {
+  const input = el("input", { id, ...props });
+  if (props.type === "checkbox") return el("label", { className: "check" }, input, title);
+  return el("label", {}, title, input,
+    hint ? el("span", { className: "soft", style: "font-weight:400", textContent: hint }) : null);
+}
+
+// The form is drawn from the connector's own JSON Schema.
+function drawFields(kind) {
+  const c = connectors.find(c => c.kind === kind), required = c.schema.required ?? [];
+  const pick = el("select", { id: "kind", disabled: !!editing, onchange: e => drawFields(e.target.value) },
+    ...connectors.map(c => el("option", { value: c.kind, textContent: c.label, selected: c.kind === kind })));
+  const own = Object.entries(c.schema.properties).map(([name, p]) => {
+    const secret = p.format === "password", number = p.type === "integer", yes = p.type === "boolean";
+    const value = editing?.config[name] ?? p.default ?? "";
+    return field("c-" + name, p.title ?? name, {
+      type: secret ? "password" : number ? "number" : yes ? "checkbox" : "text",
+      autocomplete: secret ? "new-password" : "off",
+      required: !yes && required.includes(name) && !(secret && editing),
+      placeholder: secret && editing ? "unchanged" : p.examples?.[0] ?? "",
+      ...(yes ? { checked: !!value } : { value }),
+      ...(number ? { min: p.minimum ?? "", max: p.maximum ?? "" } : {}),
+    }, p.description);
+  });
+  $("fields").replaceChildren(
+    el("label", {}, "Type", pick),
+    el("p", { className: "soft", textContent: c.help }),
+    field("name", "Name", { value: editing?.name ?? "", required: true, maxLength: 100 }),
+    ...own,
+    field("interval", "Check every (minutes)", { type: "number", min: 1, max: 43200, required: true, value: editing?.interval_minutes ?? c.interval_minutes }),
+    field("private", "Private: never send this content to a cloud model", { type: "checkbox", checked: editing?.private ?? c.private }));
+  $("result").replaceChildren();
+}
+
+function openForm(source) {
+  editing = source;
+  $("form-title").textContent = source ? "Edit source" : "Add source";
+  drawFields(source?.kind ?? connectors[0].kind);
+  $("dialog").showModal();
+}
+
+function readForm() {
+  const kind = $("kind").value, config = {};
+  for (const [name, p] of Object.entries(connectors.find(c => c.kind === kind).schema.properties)) {
+    const input = $("c-" + name);
+    config[name] = p.type === "boolean" ? input.checked : p.type === "integer" ? Number(input.value) : input.value;
+  }
+  return { kind, config };
+}
+
+async function submit(work) {
+  if (!$("form").reportValidity()) return;
+  $("test").disabled = $("save").disabled = true;
+  $("result").replaceChildren(el("p", { className: "soft", textContent: "Working..." }));
+  try {
+    $("result").replaceChildren(...(await work() ?? []));
+  } catch (e) {
+    $("result").replaceChildren(el("p", { className: "bad wrap", textContent: e.message }));
+  }
+  $("test").disabled = $("save").disabled = false;
+}
+
+$("add").onclick = () => connectors.length && openForm(null);
+$("cancel").onclick = () => $("dialog").close();
+$("test").onclick = () => submit(async () => {
+  const found = await call("POST", "/api/preview", { ...readForm(), source_id: editing?.id ?? null });
+  return [
+    el("p", { textContent: found.length ? "It works. Newest items:" : "Connected, but found no items." }),
+    ...found.map(i => el("p", { className: "soft wrap", textContent: i.title })),
+  ];
+});
+$("form").onsubmit = e => {
+  e.preventDefault();
+  submit(async () => {
+    const { kind, config } = readForm();
+    const body = { name: $("name").value, config, private: $("private").checked, interval_minutes: Number($("interval").value) };
+    if (editing) await call("PATCH", `/api/sources/${encodeURIComponent(editing.id)}`, body);
+    else await call("POST", "/api/sources", { kind, ...body });
+    $("dialog").close();
+    await refresh();
+  });
+};
+
+act(async () => { connectors = await call("GET", "/api/connectors"); });
+setInterval(async () => {
+  try {
+    if (!connectors.length) connectors = await call("GET", "/api/connectors");
+    await refresh();
+    if ($("problem").textContent === OFFLINE) $("problem").textContent = "";
+  } catch {
+    $("problem").textContent = OFFLINE;
+  }
+}, 4000);
+</script>
+</body>
+</html>

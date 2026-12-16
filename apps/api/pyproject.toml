@@ -1,0 +1,23 @@
+[project]
+name = "madina-bayt-al-hikma"
+version = "0.1.0"
+description = "Bayt al-Hikma: sources, ingestion pipeline and API"
+requires-python = ">=3.12"
+dependencies = ["madina-qamus", "madina-usul", "fastapi>=0.115", "httpx>=0.27", "feedparser>=6"]
+
+[project.scripts]
+hikma = "hikma.main:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hikma"]
+
+[tool.uv.sources]
+madina-usul = { path = "../../../madina/packages/usul", editable = true }
+madina-qamus = { path = "../../../madina/packages/qamus", editable = true }
