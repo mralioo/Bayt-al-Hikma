@@ -13,6 +13,7 @@ from .adapters.image_fetcher import ImageFetcher
 from .adapters.local_embedder import LocalEmbedder
 from .adapters.ollama_analyst import OllamaAnalyst
 from .adapters.sqlite_index import SqliteIndex
+from .adapters.shelves import DhakiraSources, Mounted, SourceFolder
 from .adapters.sqlite_items import SqliteItems
 from .adapters.vault_sources import VaultSources
 from .adapters.vault_notes import VaultNotes
@@ -23,6 +24,7 @@ from .application.indexing import IndexService
 from .application.library import Library
 from .application.search import SearchService
 from .application.services import Fetcher, IngestService, SourceService
+from .application.shelves import ShelfService
 
 
 @dataclass
@@ -35,6 +37,7 @@ class App:
     index: IndexService
     search: SearchService
     graph: GraphService
+    shelves: ShelfService
 
     def status(self) -> dict:
         load_env()
@@ -62,7 +65,7 @@ def load_env() -> None:
             os.environ[name] = value
 
 
-def build(connectors=CONNECTORS, analysts=None, embedder=None, pictures=None) -> App:
+def build(connectors=CONNECTORS, analysts=None, embedder=None, pictures=None, dhakira=None) -> App:
     load_env()
     env = os.environ.get
     data = Path(env("HIKMA_DATA") or "~/.local/share/hikma").expanduser()
@@ -79,4 +82,5 @@ def build(connectors=CONNECTORS, analysts=None, embedder=None, pictures=None) ->
         SourceService(*parts), IngestService(*parts), items, analysis, library,
         IndexService(sources, items, notes, index, embedder, pictures or ImageFetcher(vault_path())),
         SearchService(library, index, embedder, profile), GraphService(library, index),
+        ShelfService(dhakira or DhakiraSources(env("HIKMA_DHAKIRA") or "http://127.0.0.1:8080"), Mounted(data / "shelves.json"), SourceFolder),
     )

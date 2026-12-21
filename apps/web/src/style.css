@@ -61,3 +61,17 @@ figcaption { font-size: 13px; display: grid; gap: 2px; padding-top: 4px; overflo
 i[class^=k-] { font-style: normal; } .k-item { color: #257de0; } .k-note { color: #f47230; } .k-topic, .k-name { color: #00b894; } .k-page, .k-source { color: var(--noise); }
 [data-theme=dark] .k-item { color: #338ced; } [data-theme=dark] .k-note { color: #e76624; } [data-theme=dark] .k-topic, [data-theme=dark] .k-name { color: #00a888; }
 @media (max-width: 900px) { .app.on-graph:not(.reading) main { display: flex; height: 70dvh; } .related { padding: 10px 16px; } }
+
+/* Sources from Dhakira */
+.shelves .shelf { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.shelves .shelf small { display: block; color: var(--soft); font-size: 13px; } .shelves .tools { padding: 12px 4px; }
+.shelves details { margin-top: 8px; } .shelves summary { font-weight: 600; cursor: pointer; padding: 4px; } .shelves summary small { color: var(--soft); font-weight: 400; }
+.note-ref { display: block; width: 100%; text-align: left; border-color: transparent; padding: 5px 8px; } .note-ref small { display: block; color: var(--soft); font-size: 12.5px; }
+.note-ref[aria-current=true] { background: var(--pick); }
+.tags input { border: 0; background: transparent; min-width: 140px; } .tag { font-size: 13px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.note-head { padding: 12px 20px 4px; display: grid; gap: 6px; } .note-head .save { margin: 0; }
+.old { border-bottom: 2px dashed var(--line); max-height: 40%; display: flex; flex-direction: column; } .old .meta { padding: 6px 20px; }
+.new-note label { display: grid; gap: 4px; } .new-note textarea { min-height: 260px; }
+.shelf-map { display: flex; flex-direction: column; height: 100%; } .shelf-map .canvas { flex: 1; min-height: 300px; }
+.stats { padding: 20px; overflow: auto; } .stats table { border-collapse: collapse; } .stats th, .stats td { white-space: nowrap; padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+.stats th:first-child, .stats tbody th { text-align: left; } .stats .scroll { overflow-x: auto; } .stats .row { margin: 6px 0; }

@@ -91,3 +91,17 @@ The page has no login. It listens on this machine only and refuses requests from
 ```bash
 uv run pytest
 ```
+
+## Sources from Dhakira
+
+Bayt al-Hikma opens the Obsidian vaults that Dhakira knows (its sources, also those on a brain disk). In the page: **Sources from Dhakira**.
+
+- **Mount** a source to read it here. Which ones are mounted is kept in `$HIKMA_DATA/shelves.json`; the vaults themselves are not copied.
+- **New note** writes into the chosen source, in a folder (`Inbox` by default), named after its title. It goes in raw, with `status: raw` and `version: 1`, and Dhakira indexes it on its next run (on the GPU worker when it is there).
+- **Saving** counts `version` up and keeps the text before in `<source>/.history/<note>/v<n>.md`. Dhakira and Obsidian both skip dot folders, and the history travels with the brain. A note changed elsewhere since it was opened is not overwritten (409).
+- **Tags** are the frontmatter `tags` plus the `#tags` in the text. Links are `[[wiki links]]`, resolved by file name, first in the note's own source.
+- **Graph**: one source, several together (a link may cross into another source), or only what they share (the same note name, tags, link targets). Notes without links are hidden unless asked for.
+- **Statistics** per source: notes, words, links, broken links, notes alone, tags, raw notes waiting, and Dhakira's chunks, vectors and time of indexing.
+- **Open in Obsidian** uses an `obsidian://` link; a path in `/mnt/<drive>/` is given as Windows names it.
+
+API: `GET /api/shelves`, `PUT /api/shelves/{name}/mount {on}`, `GET|POST /api/shelves/{name}/notes`, `GET|PUT /api/shelves/{name}/note`, `GET /api/shelves/{name}/note/versions/{n}?path=`, `GET /api/shelves/graph?sources=a,b&mode=union|intersection&tags=`, `GET /api/shelves/stats`. Dhakira's address: `HIKMA_DHAKIRA` (default `http://127.0.0.1:8080`).
