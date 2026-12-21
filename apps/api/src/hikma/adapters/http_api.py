@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -84,6 +84,9 @@ class NoteText(Body):
     path: str
     body: str
     version: str
+
+
+MAX_FILE = 50 * 1048576
 
 
 def create_api(app: "App", reader: Path = READER) -> FastAPI:
@@ -243,6 +246,16 @@ def create_api(app: "App", reader: Path = READER) -> FastAPI:
     @api.get("/api/shelves/{name}/files")
     def shelf_files(name: str):
         return app.shelves.files(name)
+
+    @api.post("/api/shelves/{name}/files", status_code=201)
+    async def shelf_put(name: str, request: Request, file_name: str, folder: str = "Inbox"):
+        """The body is the file itself, at most 50 MB."""
+        if int(request.headers.get("content-length") or 0) > MAX_FILE:
+            raise HikmaError("a file of at most 50 MB")
+        data = await request.body()
+        if len(data) > MAX_FILE:
+            raise HikmaError("a file of at most 50 MB")
+        return app.shelves.put(name, folder, file_name, data)
 
     @api.get("/api/shelves/{name}/file")
     def shelf_file(name: str, path: str, download: bool = False):

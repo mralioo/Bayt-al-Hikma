@@ -100,3 +100,30 @@ textarea.raw { flex: 1; width: 100%; min-height: 60vh; box-sizing: border-box; p
 .cm-embed video { max-width: 100%; }
 /* The editor draws ![](path) with the path as it is written, which only works for web addresses: those of the vault are drawn above. */
 .cm-atomic-image:has(img:not([src^="http:"]):not([src^="https:"]):not([src^="data:"]):not([src^="blob:"])) { display: none; }
+
+/* The editor tab */
+.app.on-editor { grid-template-columns: 240px minmax(0, 1fr); }
+main.composer { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.composer-head { padding: 14px 24px 6px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.composer-head h2 { margin: 0 12px 0 0; font-size: 20px; }
+.composer-head .fields { gap: 10px; align-items: end; flex-wrap: wrap; }
+.composer-head label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--soft); }
+.composer-head label.grow { flex: 1; min-width: 220px; }
+.composer-head input, .composer-head select { font: inherit; font-size: 15px; color: var(--ink); background: var(--page); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+.composer > .tags { padding: 8px 24px 0; }
+.composer-page { flex: 1; min-height: 50vh; }
+.composer-text { min-height: 50vh; }
+.composer-foot { padding: 10px 24px; border-top: 1px solid var(--line); gap: 12px; align-items: center; position: sticky; bottom: 0; background: var(--page); }
+.made { padding: 10px 24px; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); background: var(--pick); }
+.drop { margin: 20px 24px; padding: 28px; border: 2px dashed var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
+label.button { border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer; display: inline-block; }
+label.button.main { background: var(--main); color: var(--on); border-color: var(--main); }
+
+/* The formatting bar */
+.toolbar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 24px; background: var(--page); border-bottom: 1px solid var(--line); }
+.toolbar .group { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.toolbar .group button { border: 0; border-radius: 0; min-width: 34px; min-height: 30px; padding: 2px 8px; font-size: 13px; font-weight: 600; }
+.toolbar .group button + button { border-left: 1px solid var(--line); }
+.toolbar .group button:hover { background: var(--pick); }
+.toolbar .picker { flex-basis: 100%; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: var(--page); }
+.toolbar .picker input[type=search] { flex: 1; }

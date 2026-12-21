@@ -1,14 +1,16 @@
 /** Dhakira's sources, mounted here: read notes and every other file, write raw notes into them, and see them as a graph. */
 import { AtomicCodeMirrorEditor, wikiLinks } from "@atomic-editor/editor";
+import type { EditorView } from "@codemirror/view";
 import ForceGraph from "force-graph";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, call } from "./api";
+import { grab, Toolbar } from "./Toolbar";
 import { embeds, FileView, fileUrl, KIND_NAMES, resolveFile, type ShelfFile } from "./Viewer";
 
 type Index = { brain: string | null; chunks: number | null; documents: number | null; indexed: string | null; notes: number | null; vectors: number | null; problems: unknown; model: string | null; job: unknown };
-type Shelf = { name: string; mounted: boolean; there: boolean; path: string; index: Index };
-type ShelfNoteRef = { path: string; title: string; tags: string[]; status: string; version: number };
-type ShelfNote = ShelfNoteRef & { source: string; body: string; own_tags: string[]; updated: string; stamp: string; file: string; windows_file: string; history: { version: number; saved: number }[] };
+export type Shelf = { name: string; mounted: boolean; there: boolean; path: string; index: Index };
+export type ShelfNoteRef = { path: string; title: string; tags: string[]; status: string; version: number };
+export type ShelfNote = ShelfNoteRef & { source: string; body: string; own_tags: string[]; updated: string; stamp: string; file: string; windows_file: string; history: { version: number; saved: number }[] };
 type GNode = { id: string; kind: "note" | "tag" | "missing" | "source" | "shared_note" | "shared_link"; label: string; sources: string[]; source?: string; path?: string; status?: string; degree: number; x?: number; y?: number };
 type GEdge = { from: string; to: string; kind: "link" | "across" | "tag" | "shares" };
 type ShelfGraph = { mode: "union" | "intersection"; sources: string[]; nodes: GNode[]; edges: GEdge[] };
@@ -16,7 +18,7 @@ type SourceStats = { notes: number; words: number; links: number; broken_links: 
 type Stats = { sources: Record<string, SourceStats>; shared: { notes: number; tags: string[] } };
 type Pane = { kind: "note"; note: ShelfNote; load: number } | { kind: "file"; source: string; file: ShelfFile } | { kind: "new" } | { kind: "graph" } | { kind: "stats" } | null;
 
-const q = encodeURIComponent;
+export const q = encodeURIComponent;
 const PALETTE = ["#257de0", "#f47230", "#00a888", "#b8509c", "#8a6d1f", "#5b6ee1", "#c0392b"]; // one per source; shapes and labels carry the rest
 const colourOf = (sources: string[], s: string) => PALETTE[Math.max(0, sources.indexOf(s)) % PALETTE.length];
 const when = (t: string | null) => t ? new Date(t).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never";
@@ -96,7 +98,7 @@ function FileList({ source, files, filter, current, open }: { source: string; fi
   </details>;
 }
 
-function TagInput({ tags, setTags }: { tags: string[]; setTags: (t: string[]) => void }) {
+export function TagInput({ tags, setTags }: { tags: string[]; setTags: (t: string[]) => void }) {
   const [text, setText] = useState("");
   const add = () => {
     const t = text.trim().replace(/^#/, "").toLowerCase();
@@ -131,12 +133,20 @@ function NewNote({ shelves, done }: { shelves: Shelf[]; done: (source: string, p
   </form>;
 }
 
+/** A file from this computer, written as it is into a folder of the source. */
+export async function bringIn(source: string, folder: string, file: File): Promise<ShelfFile> {
+  const r = await fetch(`/api/shelves/${q(source)}/files?file_name=${q(file.name)}&folder=${q(folder)}`, { method: "POST", body: file });
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail ?? `Could not bring ${file.name} in (${r.status}).`);
+  return r.json();
+}
+
 const openLink = (url: string) => { if (/^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener,noreferrer"); };
 
 /** A note of a mounted source. Saves by itself; each save is a new version, the one before is kept. */
-function ShelfEditor({ note, all, files, onOpen, onReload, onSaved }: {
+export function ShelfEditor({ note, all, files, onOpen, onReload, onSaved }: {
   note: ShelfNote; all: (ShelfNoteRef & { source: string })[]; files: ShelfFile[]; onOpen: (source: string, path: string) => void; onReload: () => void; onSaved: () => void;
 }) {
+  const view = useRef<EditorView | null>(null);
   // Edit: Obsidian's live preview. Read: the same page, nothing changes by a click. Raw: the Markdown as it is written.
   const [mode, setMode] = useState<"edit" | "read" | "raw">("edit"), [raw, setRaw] = useState(note.body);
   const [state, setState] = useState<{ text: string; bad?: boolean; conflict?: boolean }>({ text: `version ${note.version || 1}` });
@@ -174,7 +184,7 @@ function ShelfEditor({ note, all, files, onOpen, onReload, onSaved }: {
       const same = known.current.all.filter(n => n.title.toLowerCase() === name);
       return same.find(n => n.source === note.source) ?? same[0];
     };
-    return [embeds((target, wiki) => {
+    return [grab(view), embeds((target, wiki) => {
       const f = resolveFile(known.current.files, target, note.path, wiki);
       return f && { url: fileUrl(note.source, f.path), kind: f.kind, name: f.title };
     }), wikiLinks({
@@ -205,6 +215,12 @@ function ShelfEditor({ note, all, files, onOpen, onReload, onSaved }: {
     </header>
     {old && <div className="old"><p className="meta">Version {old.version}, read only. <button onClick={() => setOld(null)}>Close</button></p>
       <div className="page"><AtomicCodeMirrorEditor key={old.version} documentId={`old-${old.version}`} markdownSource={old.body} readOnly onLinkClick={openLink} /></div></div>}
+    {mode === "edit" && <Toolbar view={view} pictures={files.filter(f => f.kind !== "other").map(f => ({ name: f.title }))}
+      bringIn={async file => {
+        const folder = note.path.includes("/") ? note.path.slice(0, note.path.lastIndexOf("/")) : "Inbox";
+        try { const made = await bringIn(note.source, folder, file); onSaved(); return made.title; }
+        catch (e) { setState({ text: (e as Error).message, bad: true }); return null; }
+      }} />}
     {mode === "raw"
       ? <textarea className="raw" aria-label="The Markdown of the note" spellCheck={false} value={raw}
           onChange={e => { setRaw(e.target.value); save.current.next = e.target.value; if (e.target.value !== save.current.saved) later(); }} />

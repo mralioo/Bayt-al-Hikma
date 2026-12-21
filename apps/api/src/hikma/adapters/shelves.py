@@ -185,11 +185,34 @@ class SourceFolder:
         self._listed = (0.0, {})
         return self.read(name)
 
+    def _folder(self, folder: str) -> Path:
+        """A folder of the vault by plain names, such as Inbox or Garden/Beds; made when it is not there yet."""
+        parts = [p for p in folder.strip().rstrip("/").split("/") if p]
+        if not parts or folder.strip().startswith("/") or len(parts) > 6 or any(p.startswith(".") or p in SKIP or not re.fullmatch(r"[\w .()-]{1,60}", p) for p in parts):
+            raise HikmaError("choose a plain folder name, such as Inbox or Garden/Beds")
+        target = self.root.joinpath(*parts)
+        if not target.resolve().is_relative_to(self.root.resolve()):
+            raise HikmaError("this folder is outside the source")
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+
+    def put(self, folder: str, name: str, data: bytes) -> dict:
+        """A new file, written as it comes: a text file made here or a picture or document brought in. Never over another."""
+        if name.startswith(".") or name.lower().endswith((".md", ".tmp")) or not re.fullmatch(r"[\w .()+,-]{1,120}\.[A-Za-z0-9]{1,10}", name):
+            raise HikmaError("choose a plain file name with its ending, such as plan.pdf; notes are made as notes")
+        target_dir = self._folder(folder)
+        stem, dot, ending = name.rpartition(".")
+        target, n = target_dir / name, 2
+        while target.exists():
+            target, n = target_dir / f"{stem} {n}{dot}{ending}", n + 1
+        with open(target, "xb") as out:
+            out.write(data)
+        self._listed = (0.0, {})
+        rel = target.relative_to(self.root).as_posix()
+        return {"path": rel, "title": target.name, "kind": shelf.kind_of(rel), "size": len(data), "text_note": None}
+
     def create(self, title: str, body: str, tags: list[str], now: str, folder: str = INBOX) -> dict:
-        if folder.startswith(".") or folder in SKIP or not re.fullmatch(r"[\w .-]{1,60}", folder):
-            raise HikmaError("choose a plain folder name, such as Inbox")
-        target_dir = self.root / folder
-        target_dir.mkdir(parents=True, exist_ok=True)
+        target_dir = self._folder(folder)
         base = shelf.file_name(title)
         target, n = target_dir / f"{base}.md", 2
         while target.exists():
