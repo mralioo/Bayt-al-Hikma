@@ -64,9 +64,6 @@ class ShelfService:
     def open(self, name: str, path: str) -> tuple:
         return self._folder(name).open(path)
 
-    def put(self, name: str, folder: str, file_name: str, data: bytes) -> dict:
-        return self._folder(name).put(folder, file_name, data)
-
     def old(self, name: str, path: str, version: int) -> dict:
         return {"version": version, "body": self._folder(name).old(path, version)}
 

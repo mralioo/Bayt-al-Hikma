@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Query
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -66,6 +66,10 @@ class Mount(Body):
     on: bool
 
 
+class ProjectName(Body):
+    name: Annotated[str, Field(min_length=1, max_length=60)]
+
+
 class ShelfNote(Body):
     title: Annotated[str, Field(min_length=1, max_length=200)]
     body: Annotated[str, Field(max_length=2_000_000)] = ""
@@ -84,9 +88,6 @@ class NoteText(Body):
     path: str
     body: str
     version: str
-
-
-MAX_FILE = 50 * 1048576
 
 
 def create_api(app: "App", reader: Path = READER) -> FastAPI:
@@ -247,16 +248,6 @@ def create_api(app: "App", reader: Path = READER) -> FastAPI:
     def shelf_files(name: str):
         return app.shelves.files(name)
 
-    @api.post("/api/shelves/{name}/files", status_code=201)
-    async def shelf_put(name: str, request: Request, file_name: str, folder: str = "Inbox"):
-        """The body is the file itself, at most 50 MB."""
-        if int(request.headers.get("content-length") or 0) > MAX_FILE:
-            raise HikmaError("a file of at most 50 MB")
-        data = await request.body()
-        if len(data) > MAX_FILE:
-            raise HikmaError("a file of at most 50 MB")
-        return app.shelves.put(name, folder, file_name, data)
-
     @api.get("/api/shelves/{name}/file")
     def shelf_file(name: str, path: str, download: bool = False):
         """A file of the source as it is. What could run scripts runs in a sandbox of its own origin, never as this page."""
@@ -272,6 +263,28 @@ def create_api(app: "App", reader: Path = READER) -> FastAPI:
     @api.get("/api/shelves/{name}/note/versions/{version}")
     def shelf_old(name: str, version: Annotated[int, Field(ge=1)], path: str):
         return app.shelves.old(name, path, version)
+
+    # --- projects: written in Obsidian on this node, synced to the brain ----------------------------------------------
+
+    @api.get("/api/projects")
+    def projects():
+        return app.projects.all()
+
+    @api.post("/api/projects", status_code=201)
+    def project_new(body: ProjectName):
+        return app.projects.create(body.name)
+
+    @api.post("/api/projects/{name}/bring", status_code=201)
+    def project_bring(name: str):
+        return app.projects.bring(name)
+
+    @api.post("/api/projects/{name}/open")
+    def project_open(name: str):
+        return app.projects.open(name)
+
+    @api.post("/api/projects/{name}/sync")
+    def project_sync(name: str):
+        return app.projects.sync(name)
 
     @api.get("/api/index")
     def index_status():

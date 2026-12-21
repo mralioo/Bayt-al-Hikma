@@ -196,21 +196,6 @@ class SourceFolder:
         target.mkdir(parents=True, exist_ok=True)
         return target
 
-    def put(self, folder: str, name: str, data: bytes) -> dict:
-        """A new file, written as it comes: a text file made here or a picture or document brought in. Never over another."""
-        if name.startswith(".") or name.lower().endswith((".md", ".tmp")) or not re.fullmatch(r"[\w .()+,-]{1,120}\.[A-Za-z0-9]{1,10}", name):
-            raise HikmaError("choose a plain file name with its ending, such as plan.pdf; notes are made as notes")
-        target_dir = self._folder(folder)
-        stem, dot, ending = name.rpartition(".")
-        target, n = target_dir / name, 2
-        while target.exists():
-            target, n = target_dir / f"{stem} {n}{dot}{ending}", n + 1
-        with open(target, "xb") as out:
-            out.write(data)
-        self._listed = (0.0, {})
-        rel = target.relative_to(self.root).as_posix()
-        return {"path": rel, "title": target.name, "kind": shelf.kind_of(rel), "size": len(data), "text_note": None}
-
     def create(self, title: str, body: str, tags: list[str], now: str, folder: str = INBOX) -> dict:
         target_dir = self._folder(folder)
         base = shelf.file_name(title)

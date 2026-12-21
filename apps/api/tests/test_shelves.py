@@ -151,22 +151,3 @@ def test_files_are_listed_and_sent_as_they_are_but_nothing_runs_as_the_page(api,
     assert api.get("/api/shelves/kitchen/file", params={"path": "Bread.md"}).status_code == 404  # not mounted
     assert api.get("/api/shelves/garden/note", params={"path": "Plan.pdf"}).status_code == 404  # only notes are edited
 
-
-def test_files_are_made_or_brought_into_a_folder_of_the_source_and_never_over_another(api, tmp_path):
-    garden = tmp_path / "brain" / "vaults" / "garden"
-    api.put("/api/shelves/garden/mount", json={"on": True})
-    made = api.post("/api/shelves/garden/files", params={"file_name": "rows.csv", "folder": "Garden/Beds"}, content=b"a,b\n1,2\n")
-    assert made.status_code == 201 and made.json()["path"] == "Garden/Beds/rows.csv" and made.json()["kind"] == "table"
-    again = api.post("/api/shelves/garden/files", params={"file_name": "rows.csv", "folder": "Garden/Beds"}, content=b"other")
-    assert again.json()["path"] == "Garden/Beds/rows 2.csv" and (garden / "Garden/Beds/rows.csv").read_bytes() == b"a,b\n1,2\n"
-    assert "Garden/Beds/rows 2.csv" in {f["path"] for f in api.get("/api/shelves/garden/files").json()}
-    note = api.post("/api/shelves/garden/notes", json={"title": "Deep", "body": "x", "tags": [], "folder": "Garden/Beds"})
-    assert note.status_code == 201 and note.json()["path"] == "Garden/Beds/Deep.md"
-    for name, folder in (("../x.txt", "Inbox"), ("x.txt", "../out"), ("x.txt", ".obsidian"), ("x.txt", "a/../../b"),
-                         (".env", "Inbox"), ("Note.md", "Inbox"), ("no-ending", "Inbox"), ("x.txt", "/etc")):
-        r = api.post("/api/shelves/garden/files", params={"file_name": name, "folder": folder}, content=b"x")
-        assert r.status_code == 400, (name, folder)
-    assert not (tmp_path / "brain" / "vaults" / "out").exists() and not (tmp_path / "brain" / "x.txt").exists()
-    foreign = api.post("/api/shelves/garden/files", params={"file_name": "y.txt"}, content=b"x", headers={"Origin": "http://evil.example"})
-    assert foreign.status_code == 403
-    assert api.post("/api/shelves/kitchen/files", params={"file_name": "y.txt"}, content=b"x").status_code == 404  # not mounted

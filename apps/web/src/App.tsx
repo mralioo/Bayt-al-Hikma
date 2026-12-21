@@ -4,12 +4,12 @@ import { NoteEditor, Reader } from "./Editor";
 import { RelatedPanel, SearchPane } from "./Search";
 
 const Shelves = lazy(() => import("./Shelves").then(m => ({ default: m.Shelves })));
-const Composer = lazy(() => import("./Composer").then(m => ({ default: m.Composer })));
+const Projects = lazy(() => import("./Projects").then(m => ({ default: m.Projects })));
 
-type View = "shelves" | "editor" | "search" | "notes";
+type View = "shelves" | "projects" | "search" | "notes";
 type Open = { kind: "item"; item: Item } | { kind: "note"; note: Note; load: number } | null;
 
-/** Bayt al-Hikma: the sources Dhakira knows, read here; an editor to write into them; search; and the notes of your own vault. */
+/** Bayt al-Hikma: the sources Dhakira knows, read here; projects written in Obsidian and synced to the brain; search; and the notes of your own vault. */
 export function App() {
   const [notes, setNotes] = useState<NoteRef[] | null>(null);
   const [open, setOpen] = useState<Open>(null);
@@ -52,7 +52,7 @@ export function App() {
     return () => removeEventListener("hashchange", follow);
   }, []);
   const close = () => { request.current++; setOpen(null); history.replaceState(null, "", location.pathname); };
-  const go = (v: View) => { setView(v); if (v === "shelves" || v === "editor") close(); };
+  const go = (v: View) => { setView(v); if (v === "shelves" || v === "projects") close(); };
 
   const keep = (i: Item) => show(async () => {
     const note = await call<Note>("POST", `${itemPath(i)}/keep`);
@@ -69,7 +69,7 @@ export function App() {
   return <div className={`app on-${view}${open ? " reading" : ""}`}>
     <Sidebar notes={notes} openNote={openNote} newNote={newNote} view={view} go={go} current={open?.kind === "note" ? open.note.path : ""} />
     {view === "shelves" && <Suspense fallback={<section className="list" />}><Shelves /></Suspense>}
-    {view === "editor" && <Suspense fallback={<main />}><Composer /></Suspense>}
+    {view === "projects" && <Suspense fallback={<main />}><Projects /></Suspense>}
     {view === "search" && <SearchPane query={wanted} setQuery={setWanted} index={index} current={id} />}
     {(view === "search" || view === "notes") && <main>
       {open && <button className="back" onClick={close}>← Back</button>}
@@ -89,7 +89,7 @@ function Sidebar({ notes, openNote, newNote, current, view, go }: {
   return <nav aria-label="Library">
     <h1>Bayt al-Hikma <span lang="ar" dir="rtl">بيت الحكمة</span></h1>
     <button aria-current={view === "shelves"} onClick={() => go("shelves")}><span>Sources from Dhakira</span></button>
-    <button aria-current={view === "editor"} onClick={() => go("editor")}><span>Editor</span></button>
+    <button aria-current={view === "projects"} onClick={() => go("projects")}><span>Projects in Obsidian</span></button>
     <button aria-current={view === "search"} onClick={() => go("search")}><span>Search</span></button>
 
     <h2>Notes in your vault</h2>
