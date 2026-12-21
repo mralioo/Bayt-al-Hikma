@@ -222,3 +222,30 @@ def stats(pages: list[Page], top: int = 8) -> dict:
     tag_sets = {s: {t for p in ps for t in p.tags} for s, ps in by_source.items()}
     shared_tags = set.intersection(*tag_sets.values()) if len(tag_sets) > 1 else set()
     return {"sources": out, "shared": {"notes": shared_titles, "tags": sorted(shared_tags)}}
+
+
+# --- the other files of a source: what kind each is, so the page knows how to show it ------------------------------
+
+KINDS = {
+    "note": (".md",),
+    "image": (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".bmp", ".ico"),
+    "pdf": (".pdf",),
+    "audio": (".mp3", ".m4a", ".ogg", ".oga", ".wav", ".flac", ".opus"),
+    "video": (".mp4", ".webm", ".mov", ".m4v", ".ogv"),
+    "word": (".docx",),
+    "sheet": (".xlsx",),
+    "table": (".csv", ".tsv"),
+    "slides": (".pptx",),
+    "html": (".html", ".htm"),
+    "text": (".txt", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".log", ".xml", ".ipynb", ".base", ".canvas",
+             ".py", ".js", ".ts", ".tsx", ".jsx", ".sh", ".bash", ".ps1", ".sql", ".css", ".java", ".c", ".h", ".cpp", ".go",
+             ".rs", ".rb", ".r", ".tex", ".bib", ".env.example"),
+}
+_KIND_OF = {suffix: kind for kind, suffixes in KINDS.items() for suffix in suffixes}
+
+
+def kind_of(path: str) -> str:
+    """note, image, pdf, audio, video, word, sheet, table, slides, html, text, or other."""
+    name = path.rsplit("/", 1)[-1].lower()
+    return _KIND_OF.get("." + name.rsplit(".", 1)[-1], "other") if "." in name else "other"
+

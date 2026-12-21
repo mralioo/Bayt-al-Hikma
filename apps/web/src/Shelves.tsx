@@ -1,8 +1,9 @@
-/** Dhakira's sources, mounted here: read, write raw notes into them, and see them as a graph. */
+/** Dhakira's sources, mounted here: read notes and every other file, write raw notes into them, and see them as a graph. */
 import { AtomicCodeMirrorEditor, wikiLinks } from "@atomic-editor/editor";
 import ForceGraph from "force-graph";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, call } from "./api";
+import { embeds, FileView, fileUrl, KIND_NAMES, resolveFile, type ShelfFile } from "./Viewer";
 
 type Index = { brain: string | null; chunks: number | null; documents: number | null; indexed: string | null; notes: number | null; vectors: number | null; problems: unknown; model: string | null; job: unknown };
 type Shelf = { name: string; mounted: boolean; there: boolean; path: string; index: Index };
@@ -13,7 +14,7 @@ type GEdge = { from: string; to: string; kind: "link" | "across" | "tag" | "shar
 type ShelfGraph = { mode: "union" | "intersection"; sources: string[]; nodes: GNode[]; edges: GEdge[] };
 type SourceStats = { notes: number; words: number; links: number; broken_links: number; orphans: number; tags: number; top_tags: { tag: string; notes: number }[]; raw: number; index: Index };
 type Stats = { sources: Record<string, SourceStats>; shared: { notes: number; tags: string[] } };
-type Pane = { kind: "note"; note: ShelfNote; load: number } | { kind: "new" } | { kind: "graph" } | { kind: "stats" } | null;
+type Pane = { kind: "note"; note: ShelfNote; load: number } | { kind: "file"; source: string; file: ShelfFile } | { kind: "new" } | { kind: "graph" } | { kind: "stats" } | null;
 
 const q = encodeURIComponent;
 const PALETTE = ["#257de0", "#f47230", "#00a888", "#b8509c", "#8a6d1f", "#5b6ee1", "#c0392b"]; // one per source; shapes and labels carry the rest
@@ -23,14 +24,17 @@ const obsidian = (n: ShelfNote) => `obsidian://open?path=${q(n.windows_file || n
 
 export function Shelves() {
   const [shelves, setShelves] = useState<Shelf[] | null>(null), [notes, setNotes] = useState<Record<string, ShelfNoteRef[]>>({});
+  const [files, setFiles] = useState<Record<string, ShelfFile[]>>({});
   const [pane, setPane] = useState<Pane>({ kind: "stats" }), [problem, setProblem] = useState(""), [filter, setFilter] = useState("");
   const attempt = useCallback(async (work: () => Promise<void>) => { try { setProblem(""); await work(); } catch (e) { setProblem((e as Error).message); } }, []);
 
   const load = useCallback(async () => {
     const all = await call<Shelf[]>("GET", "shelves");
     setShelves(all);
-    const lists = await Promise.all(all.filter(s => s.mounted && s.there).map(async s => [s.name, await call<ShelfNoteRef[]>("GET", `shelves/${q(s.name)}/notes`)] as const));
-    setNotes(Object.fromEntries(lists));
+    const lists = await Promise.all(all.filter(s => s.mounted && s.there).map(async s =>
+      [s.name, ...await Promise.all([call<ShelfNoteRef[]>("GET", `shelves/${q(s.name)}/notes`), call<ShelfFile[]>("GET", `shelves/${q(s.name)}/files`)])] as const));
+    setNotes(Object.fromEntries(lists.map(([n, ns]) => [n, ns])));
+    setFiles(Object.fromEntries(lists.map(([n, , fs]) => [n, fs])));
   }, []);
   useEffect(() => { attempt(load); }, []);
 
@@ -56,13 +60,15 @@ export function Shelves() {
         <button aria-pressed={pane?.kind === "stats"} disabled={!mounted.length} onClick={() => setPane({ kind: "stats" })}>Statistics</button>
       </div>
       {problem && <p className="bad" role="alert">{problem}</p>}
-      {mounted.length > 0 && <input type="search" placeholder="Filter notes or #tags" aria-label="Filter notes" value={filter} onChange={e => setFilter(e.target.value)} />}
+      {mounted.length > 0 && <input type="search" placeholder="Filter notes, files or #tags" aria-label="Filter notes and files" value={filter} onChange={e => setFilter(e.target.value)} />}
       {mounted.map(s => {
         const shown = (notes[s.name] ?? []).filter(n => !f || n.title.toLowerCase().includes(f) || n.tags.some(t => `#${t}`.includes(f)));
         return <details key={s.name} open={!!f || shown.length < 40}><summary>{s.name} <small>{shown.length}</small></summary>
           {shown.slice(0, 500).map(n => <button key={n.path} className="note-ref" aria-current={pane?.kind === "note" && pane.note.source === s.name && pane.note.path === n.path} onClick={() => open(s.name, n.path)}>
             <span>{n.title}</span><small>{n.status === "raw" ? "raw · " : ""}{n.tags.slice(0, 3).map(t => `#${t}`).join(" ")}</small></button>)}
           {shown.length > 500 && <p className="blank">{shown.length - 500} more: filter to find them.</p>}
+          <FileList source={s.name} files={files[s.name] ?? []} filter={f} current={pane?.kind === "file" && pane.source === s.name ? pane.file.path : ""}
+            open={file => setPane({ kind: "file", source: s.name, file })} />
         </details>;
       })}
     </section>
@@ -70,12 +76,24 @@ export function Shelves() {
       {!mounted.length && <div className="blank"><p>Mount a source to read its notes, write new ones into it and see its graph.</p>
         <p>Notes written here go in as they are, marked <code>status: raw</code>. Dhakira indexes them on its next run, on the GPU worker when it is there.</p></div>}
       {pane?.kind === "new" && mounted.length > 0 && <NewNote shelves={mounted} done={async (source, path) => { await load(); open(source, path); }} />}
-      {pane?.kind === "note" && <ShelfEditor key={pane.note.source + pane.note.path + pane.load} note={pane.note} all={all} onOpen={open}
+      {pane?.kind === "file" && <FileView key={pane.source + pane.file.path} source={pane.source} file={pane.file} onOpenNote={path => open(pane.source, path)} />}
+      {pane?.kind === "note" && <ShelfEditor key={pane.note.source + pane.note.path + pane.load} note={pane.note} all={all} files={files[pane.note.source] ?? []} onOpen={open}
         onReload={() => open(pane.note.source, pane.note.path)} onSaved={() => attempt(load)} />}
       {pane?.kind === "graph" && mounted.length > 0 && <GraphPane shelves={mounted} onOpen={open} />}
       {pane?.kind === "stats" && mounted.length > 0 && <StatsPane shelves={mounted} />}
     </main>
   </>;
+}
+
+/** The pictures, PDFs and other files of a source, folded away under its notes. */
+function FileList({ source, files, filter, current, open }: { source: string; files: ShelfFile[]; filter: string; current: string; open: (f: ShelfFile) => void }) {
+  const shown = files.filter(x => !filter || x.path.toLowerCase().includes(filter) || KIND_NAMES[x.kind].toLowerCase() === filter);
+  if (!shown.length) return null;
+  return <details className="files" open={!!filter && shown.length < 40}><summary>Pictures and documents <small>{shown.length}</small></summary>
+    {shown.slice(0, 500).map(x => <button key={x.path} className="note-ref" aria-current={current === x.path} title={`${source}/${x.path}`} onClick={() => open(x)}>
+      <span>{x.title}</span><small>{KIND_NAMES[x.kind]}{x.text_note ? " · read by Dhakira" : ""}</small></button>)}
+    {shown.length > 500 && <p className="blank">{shown.length - 500} more: filter to find them.</p>}
+  </details>;
 }
 
 function TagInput({ tags, setTags }: { tags: string[]; setTags: (t: string[]) => void }) {
@@ -116,14 +134,16 @@ function NewNote({ shelves, done }: { shelves: Shelf[]; done: (source: string, p
 const openLink = (url: string) => { if (/^https?:\/\//i.test(url)) window.open(url, "_blank", "noopener,noreferrer"); };
 
 /** A note of a mounted source. Saves by itself; each save is a new version, the one before is kept. */
-function ShelfEditor({ note, all, onOpen, onReload, onSaved }: {
-  note: ShelfNote; all: (ShelfNoteRef & { source: string })[]; onOpen: (source: string, path: string) => void; onReload: () => void; onSaved: () => void;
+function ShelfEditor({ note, all, files, onOpen, onReload, onSaved }: {
+  note: ShelfNote; all: (ShelfNoteRef & { source: string })[]; files: ShelfFile[]; onOpen: (source: string, path: string) => void; onReload: () => void; onSaved: () => void;
 }) {
+  // Edit: Obsidian's live preview. Read: the same page, nothing changes by a click. Raw: the Markdown as it is written.
+  const [mode, setMode] = useState<"edit" | "read" | "raw">("edit"), [raw, setRaw] = useState(note.body);
   const [state, setState] = useState<{ text: string; bad?: boolean; conflict?: boolean }>({ text: `version ${note.version || 1}` });
   const [tags, setTags] = useState(note.own_tags), [history, setHistory] = useState(note.history), [old, setOld] = useState<{ version: number; body: string } | null>(null);
   const save = useRef({ stamp: note.stamp, saved: note.body, next: note.body, tags: note.own_tags, savedTags: note.own_tags, timer: 0, busy: false, stopped: false });
-  const known = useRef({ all, onOpen });
-  known.current = { all, onOpen };
+  const known = useRef({ all, onOpen, files });
+  known.current = { all, onOpen, files };
 
   async function write() {
     const s = save.current;
@@ -154,7 +174,10 @@ function ShelfEditor({ note, all, onOpen, onReload, onSaved }: {
       const same = known.current.all.filter(n => n.title.toLowerCase() === name);
       return same.find(n => n.source === note.source) ?? same[0];
     };
-    return [wikiLinks({
+    return [embeds((target, wiki) => {
+      const f = resolveFile(known.current.files, target, note.path, wiki);
+      return f && { url: fileUrl(note.source, f.path), kind: f.kind, name: f.title };
+    }), wikiLinks({
       suggest: async t => known.current.all.filter(n => n.title.toLowerCase().includes(t.toLowerCase())).slice(0, 12).map(n => ({ target: n.title, label: `${n.title} · ${n.source}` })),
       resolve: async t => { const n = find(t); return n ? { target: t, label: n.title, status: "resolved" } : { target: t, label: t, status: "missing" }; },
       serializeSuggestion: s => `[[${s.target}]]`,
@@ -167,7 +190,12 @@ function ShelfEditor({ note, all, onOpen, onReload, onSaved }: {
       <p className="meta">{note.source} · {note.path} · {note.status === "raw" ? "raw, not indexed yet" : note.status || "from the vault"}</p>
       <TagInput tags={tags} setTags={t => { setTags(t); save.current.tags = t; later(); }} />
       <div className="row">
+        <span className="modes" role="group" aria-label="How to show the note">
+          {(["edit", "read", "raw"] as const).map(m => <button key={m} aria-pressed={mode === m} onClick={() => { setRaw(save.current.next); setMode(m); }}>
+            {{ edit: "Edit", read: "Read", raw: "Raw" }[m]}</button>)}
+        </span>
         <a href={obsidian(note)}>Open in Obsidian</a>
+        <a href={fileUrl(note.source, note.path)} target="_blank" rel="noreferrer">The whole file</a>
         {history.length > 0 && <select aria-label="Earlier versions" value={old?.version ?? ""} onChange={async e => {
           const v = Number(e.target.value);
           setOld(v ? await call<{ version: number; body: string }>("GET", `shelves/${q(note.source)}/note/versions/${v}?path=${q(note.path)}`) : null);
@@ -177,8 +205,11 @@ function ShelfEditor({ note, all, onOpen, onReload, onSaved }: {
     </header>
     {old && <div className="old"><p className="meta">Version {old.version}, read only. <button onClick={() => setOld(null)}>Close</button></p>
       <div className="page"><AtomicCodeMirrorEditor key={old.version} documentId={`old-${old.version}`} markdownSource={old.body} readOnly onLinkClick={openLink} /></div></div>}
-    <div className="page"><AtomicCodeMirrorEditor documentId={`${note.source}:${note.path}`} markdownSource={note.body}
-      onMarkdownChange={b => { save.current.next = b; if (b !== save.current.saved) later(); }} onLinkClick={openLink} extensions={extensions} /></div>
+    {mode === "raw"
+      ? <textarea className="raw" aria-label="The Markdown of the note" spellCheck={false} value={raw}
+          onChange={e => { setRaw(e.target.value); save.current.next = e.target.value; if (e.target.value !== save.current.saved) later(); }} />
+      : <div className="page"><AtomicCodeMirrorEditor key={mode} documentId={`${note.source}:${note.path}:${mode}`} markdownSource={save.current.next} readOnly={mode === "read"}
+          onMarkdownChange={b => { save.current.next = b; if (b !== save.current.saved) later(); }} onLinkClick={openLink} extensions={extensions} /></div>}
   </>;
 }
 

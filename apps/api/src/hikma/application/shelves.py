@@ -58,6 +58,12 @@ class ShelfService:
     def read(self, name: str, path: str) -> dict:
         return self._folder(name).read(path)
 
+    def files(self, name: str) -> list[dict]:
+        return self._folder(name).files()
+
+    def open(self, name: str, path: str) -> tuple:
+        return self._folder(name).open(path)
+
     def old(self, name: str, path: str, version: int) -> dict:
         return {"version": version, "body": self._folder(name).old(path, version)}
 

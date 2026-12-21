@@ -62,22 +62,53 @@ class SourceFolder:
         return files
 
     def _walk(self) -> dict[str, Path]:
+        """Every file of the vault but the hidden ones and the folders above; links are left out, they may lead outside."""
         found = {}
         for top, dirs, files in os.walk(self.root):
             dirs[:] = sorted(d for d in dirs if d not in SKIP and not d.startswith("."))
             for f in sorted(files):
-                if f.endswith(".md") and not f.startswith("."):
+                if not f.startswith(".") and not f.endswith(".tmp"):
                     p = Path(top) / f
-                    rel = p.relative_to(self.root).as_posix()
-                    if rel != "README.md" and not p.is_symlink():
-                        found[rel] = p
+                    if not p.is_symlink():
+                        found[p.relative_to(self.root).as_posix()] = p
         return found
 
-    def _path(self, name: str) -> Path:
-        p = self._files().get(name) or self._files(fresh=True).get(name)  # a note made in Obsidian a moment ago
+    def _notes(self) -> dict[str, Path]:
+        return {rel: p for rel, p in self._files().items() if rel.endswith(".md")}
+
+    def _any(self, name: str) -> Path:
+        p = self._files().get(name) or self._files(fresh=True).get(name)  # a file put there a moment ago
         if not p or not p.resolve().is_relative_to(self.root.resolve()):
-            raise NotFound("note not found")
+            raise NotFound("file not found")
         return p
+
+    def _path(self, name: str) -> Path:
+        if not name.endswith(".md"):
+            raise NotFound("note not found")
+        try:
+            return self._any(name)
+        except NotFound:
+            raise NotFound("note not found") from None
+
+    def files(self) -> list[dict]:
+        """The files that are not notes, with their kind, and the note Dhakira read a document into when there is one."""
+        every = self._files()
+        out = []
+        for rel, p in every.items():
+            if rel.endswith(".md"):
+                continue
+            try:
+                size = p.stat().st_size
+            except OSError:
+                continue
+            text = rel.rsplit(".", 1)[0] + ".md"
+            out.append({"path": rel, "title": p.name, "kind": shelf.kind_of(rel), "size": size,
+                        "text_note": text if text in every else None})
+        return out
+
+    def open(self, name: str) -> tuple[Path, str]:
+        """A file of the vault to send as it is, with its kind."""
+        return self._any(name), shelf.kind_of(name)
 
     def pages(self) -> list[shelf.Page]:
         """Every note, read again only when its file changed. Files are read side by side: a slow drive waits less."""
@@ -93,7 +124,7 @@ class SourceFolder:
             return rel, (stamp, shelf.page(self.name, rel, p.read_text(encoding="utf-8", errors="replace")))
 
         with self._lock, ThreadPoolExecutor(max_workers=16) as pool:
-            entries = [e for e in pool.map(look, self._files().items()) if e]
+            entries = [e for e in pool.map(look, self._notes().items()) if e]
             changed = [e for e in entries if self._cache.get(e[0], (None,))[0] != e[1]]
             self._cache.update(pool.map(load, changed))
             alive = {e[0] for e in entries}

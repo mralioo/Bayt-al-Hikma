@@ -3,7 +3,6 @@
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-
 from hikma.adapters.http_api import create_api
 from hikma.adapters.shelves import DhakiraSources, windows_path
 from hikma.bootstrap import build
@@ -73,7 +72,7 @@ def test_a_raw_note_is_written_into_the_chosen_source_then_versioned_with_its_hi
     assert note["path"] == "Inbox/Soup a b.md" and note["version"] == 1 and note["status"] == "raw" and note["tags"] == ["food", "winter"]
     saved = api.put("/api/shelves/kitchen/note", json={"path": note["path"], "body": "Leeks and potatoes.", "tags": ["food"], "stamp": note["stamp"]}).json()
     assert saved["version"] == 2 and saved["own_tags"] == ["food"] and saved["history"][0]["version"] == 1
-    old = api.get(f"/api/shelves/kitchen/note/versions/1", params={"path": note["path"]}).json()
+    old = api.get("/api/shelves/kitchen/note/versions/1", params={"path": note["path"]}).json()
     assert old["body"].strip() == "Leeks."
     stale = api.put("/api/shelves/kitchen/note", json={"path": note["path"], "body": "x", "stamp": note["stamp"]})
     assert stale.status_code == 409
@@ -109,3 +108,45 @@ def test_statistics_per_source_with_the_state_of_its_index(api):
 
 def test_a_windows_drive_is_named_as_windows_names_it():
     assert windows_path("/mnt/d/Aql/vaults/x.md") == "D:\\Aql\\vaults\\x.md" and windows_path("/home/me/x.md") == "/home/me/x.md"
+
+
+def test_each_file_has_a_kind_the_page_knows_how_to_show():
+    kinds = {n: shelf.kind_of(n) for n in ("a/Plan.MD", "x.png", "Scan.pdf", "talk.mp3", "clip.webm", "cv.docx", "money.xlsx",
+                                           "rows.csv", "deck.pptx", "page.html", "run.py", "Makefile", "blob.bin")}
+    assert kinds == {"a/Plan.MD": "note", "x.png": "image", "Scan.pdf": "pdf", "talk.mp3": "audio", "clip.webm": "video",
+                     "cv.docx": "word", "money.xlsx": "sheet", "rows.csv": "table", "deck.pptx": "slides", "page.html": "html",
+                     "run.py": "text", "Makefile": "other", "blob.bin": "other"}
+
+
+def test_files_are_listed_and_sent_as_they_are_but_nothing_runs_as_the_page(api, tmp_path):
+    garden = tmp_path / "brain" / "vaults" / "garden"
+    (garden / "Pictures").mkdir()
+    (garden / "Pictures" / "bed.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    (garden / "Plan.pdf").write_bytes(b"%PDF-1.4 fake")
+    (garden / "Plan.md").write_text("The text Dhakira read from the PDF.\n")
+    (garden / "trap.html").write_text("<script>fetch('/api/shelves/garden/mount', {method: 'PUT'})</script>")
+    (garden / ".obsidian" / "workspace.json").write_text("{}")
+    (tmp_path / "secret.txt").write_text("outside the vault")
+    (garden / "link.txt").symlink_to(tmp_path / "secret.txt")
+    api.put("/api/shelves/garden/mount", json={"on": True})
+
+    files = {f["path"]: f for f in api.get("/api/shelves/garden/files").json()}
+    assert set(files) == {"Pictures/bed.png", "Plan.pdf", "trap.html"}  # no notes, hidden folders or links
+    assert files["Plan.pdf"]["kind"] == "pdf" and files["Plan.pdf"]["text_note"] == "Plan.md"
+    assert files["Pictures/bed.png"]["text_note"] is None and files["Pictures/bed.png"]["size"] == 12
+
+    picture = api.get("/api/shelves/garden/file", params={"path": "Pictures/bed.png"})
+    assert picture.status_code == 200 and picture.content.startswith(b"\x89PNG") and picture.headers["content-type"] == "image/png"
+    assert "sandbox" in picture.headers["content-security-policy"] and picture.headers["x-content-type-options"] == "nosniff"
+    page = api.get("/api/shelves/garden/file", params={"path": "trap.html"})
+    assert page.headers["content-security-policy"].startswith("sandbox;")  # its script gets an origin of its own
+    pdf = api.get("/api/shelves/garden/file", params={"path": "Plan.pdf"})
+    assert pdf.headers["content-type"] == "application/pdf" and "content-security-policy" not in pdf.headers
+    assert pdf.headers["content-disposition"].startswith("inline")
+    assert api.get("/api/shelves/garden/file", params={"path": "Plan.pdf", "download": True}).headers["content-disposition"].startswith("attachment")
+    note = api.get("/api/shelves/garden/file", params={"path": "Topics/Soil.md"})
+    assert note.headers["content-type"].startswith("text/plain")  # the raw text of a note
+    for path in ("link.txt", "../../../secret.txt", ".obsidian/workspace.json", "/etc/passwd"):
+        assert api.get("/api/shelves/garden/file", params={"path": path}).status_code == 404, path
+    assert api.get("/api/shelves/kitchen/file", params={"path": "Bread.md"}).status_code == 404  # not mounted
+    assert api.get("/api/shelves/garden/note", params={"path": "Plan.pdf"}).status_code == 404  # only notes are edited
