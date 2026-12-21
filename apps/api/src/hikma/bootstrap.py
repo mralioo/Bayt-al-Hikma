@@ -1,6 +1,7 @@
 """The only place where ports meet adapters."""
 
 import os
+import socket
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,16 +13,18 @@ from .adapters.file_secrets import FileSecrets
 from .adapters.image_fetcher import ImageFetcher
 from .adapters.local_embedder import LocalEmbedder
 from .adapters.ollama_analyst import OllamaAnalyst
-from .adapters.sqlite_index import SqliteIndex
+from .adapters.projects import GitProjects, Obsidian, default_root
 from .adapters.shelves import DhakiraSources, Mounted, SourceFolder
+from .adapters.sqlite_index import SqliteIndex
 from .adapters.sqlite_items import SqliteItems
-from .adapters.vault_sources import VaultSources
 from .adapters.vault_notes import VaultNotes
 from .adapters.vault_profile import VaultProfile
+from .adapters.vault_sources import VaultSources
 from .application.analysis import AnalysisService
 from .application.graph import GraphService
 from .application.indexing import IndexService
 from .application.library import Library
+from .application.projects import ProjectService
 from .application.search import SearchService
 from .application.services import Fetcher, IngestService, SourceService
 from .application.shelves import ShelfService
@@ -38,6 +41,7 @@ class App:
     search: SearchService
     graph: GraphService
     shelves: ShelfService
+    projects: ProjectService
 
     def status(self) -> dict:
         load_env()
@@ -46,7 +50,7 @@ class App:
 
 _repo = Path(__file__).resolve().parents[4]
 ENV_FILES = [_repo / ".env", _repo.parent / ".env"]  # this repo, or the city around it
-OURS = ("ANTHROPIC_", "HIKMA_", "MADINA_")
+OURS = ("ANTHROPIC_", "HIKMA_", "MADINA_", "SINAA_MACHINE")  # the last: the node's name, for commits of projects
 _at_start = frozenset(os.environ)
 
 
@@ -65,7 +69,7 @@ def load_env() -> None:
             os.environ[name] = value
 
 
-def build(connectors=CONNECTORS, analysts=None, embedder=None, pictures=None, dhakira=None) -> App:
+def build(connectors=CONNECTORS, analysts=None, embedder=None, pictures=None, dhakira=None, projects=None) -> App:
     load_env()
     env = os.environ.get
     data = Path(env("HIKMA_DATA") or "~/.local/share/hikma").expanduser()
@@ -83,4 +87,9 @@ def build(connectors=CONNECTORS, analysts=None, embedder=None, pictures=None, dh
         IndexService(sources, items, notes, index, embedder, pictures or ImageFetcher(vault_path())),
         SearchService(library, index, embedder, profile), GraphService(library, index),
         ShelfService(dhakira or DhakiraSources(env("HIKMA_DHAKIRA") or "http://127.0.0.1:8080"), Mounted(data / "shelves.json"), SourceFolder),
+        ProjectService(projects or GitProjects(
+            default_root(), Path(env("MADINA_BRAIN_LINK") or "~/.local/share/madina/brain").expanduser(),  # where node.sh links the brain
+            env("HIKMA_NODE") or env("SINAA_MACHINE") or socket.gethostname(),
+            # Obsidian's list of vaults: found by itself, or the file HIKMA_OBSIDIAN names ("none": leave Obsidian alone)
+            Obsidian(None if not env("HIKMA_OBSIDIAN") else [] if env("HIKMA_OBSIDIAN") == "none" else [Path(env("HIKMA_OBSIDIAN")).expanduser()]))),
     )

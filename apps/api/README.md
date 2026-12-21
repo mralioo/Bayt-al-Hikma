@@ -103,5 +103,21 @@ Bayt al-Hikma opens the Obsidian vaults that Dhakira knows (its sources, also th
 - **Graph**: one source, several together (a link may cross into another source), or only what they share (the same note name, tags, link targets). Notes without links are hidden unless asked for.
 - **Statistics** per source: notes, words, links, broken links, notes alone, tags, raw notes waiting, and Dhakira's chunks, vectors and time of indexing.
 - **Open in Obsidian** uses an `obsidian://` link; a path in `/mnt/<drive>/` is given as Windows names it.
+- **A note** is shown three ways: *Edit* (live preview, as in Obsidian), *Read* (the same page, nothing changes by a click) and *Raw* (the Markdown as written). Pictures, PDFs, sound and film it embeds, `![[name]]` or `![alt](path)`, are drawn under their line.
+- **Every other file** of a source is listed under its notes, "Pictures and documents", and shown in the page: pictures, PDF (the browser's own viewer), sound, film, Word (`docx-preview`), Excel (`read-excel-file`), CSV and TSV as tables, text and code. A web page is shown in a sandbox. Slides and other kinds can be downloaded; where Dhakira read a document into a note, that note is one click away.
+- Files are sent as they are by `GET /api/shelves/{name}/file?path=`, only those of a mounted source, never through a link or a hidden folder. Everything but a PDF comes with `Content-Security-Policy: sandbox`, so nothing in a vault can run as this page.
 
-API: `GET /api/shelves`, `PUT /api/shelves/{name}/mount {on}`, `GET|POST /api/shelves/{name}/notes`, `GET|PUT /api/shelves/{name}/note`, `GET /api/shelves/{name}/note/versions/{n}?path=`, `GET /api/shelves/graph?sources=a,b&mode=union|intersection&tags=`, `GET /api/shelves/stats`. Dhakira's address: `HIKMA_DHAKIRA` (default `http://127.0.0.1:8080`).
+API: `GET /api/shelves`, `PUT /api/shelves/{name}/mount {on}`, `GET|POST /api/shelves/{name}/notes`, `GET|PUT /api/shelves/{name}/note`, `GET /api/shelves/{name}/note/versions/{n}?path=`, `GET /api/shelves/{name}/files`, `GET /api/shelves/{name}/file?path=&download=`, `GET /api/shelves/graph?sources=a,b&mode=union|intersection&tags=`, `GET /api/shelves/stats`. Dhakira's address: `HIKMA_DHAKIRA` (default `http://127.0.0.1:8080`).
+
+## Projects in Obsidian
+
+Write in Obsidian; Bayt al-Hikma keeps the folder and brings it to the brain, where Dhakira can index it later. In the page: **Projects in Obsidian**.
+
+- **New project** makes a folder on this node that Obsidian opens as a vault, with git inside it. Under WSL it is `C:\Users\<you>\Hikma\<name>` (found through Obsidian's own settings), elsewhere `~/Hikma/<name>`; `HIKMA_PROJECTS` chooses another place.
+- **Open in Obsidian** adds the folder to Obsidian's list of vaults once (`obsidian.json`; `HIKMA_OBSIDIAN` names another file, `none` leaves Obsidian alone) and opens it. Obsidian reads that list when it starts: if it was running, open it again once.
+- **Sync to the brain** commits what changed (new, changed and removed files are counted), takes in what other nodes sent, sends the rest to the brain and moves its copy forward. Nothing new on either side: nothing is written. Git stores a file once however often it is synced and keeps the folders as they are.
+- On the brain (`~/.local/share/madina/brain`, where `sur/node.sh` links it; `MADINA_BRAIN_LINK` chooses another): `.hikma/projects/<name>.git`, the hub every node pushes to and pulls from, and `vaults/<name>`, the copy beside the other vaults, for Dhakira.
+- **Bring it here** clones a project another node made. When two nodes change the same lines, the sync stops and changes nothing; merge in the folder with git, then sync again.
+- Obsidian's window layout (`.obsidian/workspace*.json`), its cache and `.trash/` stay on the node.
+
+API: `GET /api/projects`, `POST /api/projects {name}`, `POST /api/projects/{name}/open`, `POST /api/projects/{name}/sync`, `POST /api/projects/{name}/bring`. The node's name in commits: `HIKMA_NODE`, else `SINAA_MACHINE`, else the host's name.

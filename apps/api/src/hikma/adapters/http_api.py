@@ -3,11 +3,12 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Query
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from madina_usul.web import protect
 from pydantic import BaseModel, ConfigDict, Field
+
+from madina_usul.web import protect
 
 from ..domain.models import VERDICTS, Conflict, HikmaError, NotFound
 
@@ -63,6 +64,10 @@ Tags = Annotated[list[Annotated[str, Field(max_length=60)]], Field(max_length=50
 
 class Mount(Body):
     on: bool
+
+
+class ProjectName(Body):
+    name: Annotated[str, Field(min_length=1, max_length=60)]
 
 
 class ShelfNote(Body):
@@ -239,9 +244,47 @@ def create_api(app: "App", reader: Path = READER) -> FastAPI:
     def shelf_save(name: str, body: ShelfText):
         return app.shelves.save(name, body.path, body.body, body.tags, body.stamp)
 
+    @api.get("/api/shelves/{name}/files")
+    def shelf_files(name: str):
+        return app.shelves.files(name)
+
+    @api.get("/api/shelves/{name}/file")
+    def shelf_file(name: str, path: str, download: bool = False):
+        """A file of the source as it is. What could run scripts runs in a sandbox of its own origin, never as this page."""
+        file, kind = app.shelves.open(name, path)
+        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=60"}
+        if kind != "pdf":  # the browser's own PDF viewer refuses to open inside a sandbox; a PDF is shown by it, not run
+            headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src data:; media-src 'self'; style-src 'unsafe-inline'"
+        media = {"text": "text/plain; charset=utf-8", "table": "text/plain; charset=utf-8", "note": "text/plain; charset=utf-8",
+                 "html": "text/html; charset=utf-8", "other": "application/octet-stream"}.get(kind)
+        return FileResponse(file, media_type=media, headers=headers, filename=file.name,
+                            content_disposition_type="attachment" if download or kind == "other" else "inline")
+
     @api.get("/api/shelves/{name}/note/versions/{version}")
     def shelf_old(name: str, version: Annotated[int, Field(ge=1)], path: str):
         return app.shelves.old(name, path, version)
+
+    # --- projects: written in Obsidian on this node, synced to the brain ----------------------------------------------
+
+    @api.get("/api/projects")
+    def projects():
+        return app.projects.all()
+
+    @api.post("/api/projects", status_code=201)
+    def project_new(body: ProjectName):
+        return app.projects.create(body.name)
+
+    @api.post("/api/projects/{name}/bring", status_code=201)
+    def project_bring(name: str):
+        return app.projects.bring(name)
+
+    @api.post("/api/projects/{name}/open")
+    def project_open(name: str):
+        return app.projects.open(name)
+
+    @api.post("/api/projects/{name}/sync")
+    def project_sync(name: str):
+        return app.projects.sync(name)
 
     @api.get("/api/index")
     def index_status():

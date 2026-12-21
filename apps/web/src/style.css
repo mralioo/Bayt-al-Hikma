@@ -60,7 +60,6 @@ figcaption { font-size: 13px; display: grid; gap: 2px; padding-top: 4px; overflo
 .node { display: flex; gap: 8px; width: 100%; align-items: baseline; text-align: left; border: 0; padding: 4px 8px; overflow-wrap: anywhere; } .node span { flex: 1; min-width: 0; } .link { padding-bottom: 6px; } .link > small, .proof { display: block; padding-left: 30px; font-size: 13px; overflow-wrap: anywhere; } .list .title { font-size: 19px; padding-top: 10px; overflow-wrap: anywhere; }
 i[class^=k-] { font-style: normal; } .k-item { color: #257de0; } .k-note { color: #f47230; } .k-topic, .k-name { color: #00b894; } .k-page, .k-source { color: var(--noise); }
 [data-theme=dark] .k-item { color: #338ced; } [data-theme=dark] .k-note { color: #e76624; } [data-theme=dark] .k-topic, [data-theme=dark] .k-name { color: #00a888; }
-@media (max-width: 900px) { .app.on-graph:not(.reading) main { display: flex; height: 70dvh; } .related { padding: 10px 16px; } }
 
 /* Sources from Dhakira */
 .shelves .shelf { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 4px; border-bottom: 1px solid var(--line); }
@@ -75,3 +74,45 @@ i[class^=k-] { font-style: normal; } .k-item { color: #257de0; } .k-note { color
 .shelf-map { display: flex; flex-direction: column; height: 100%; } .shelf-map .canvas { flex: 1; min-height: 300px; }
 .stats { padding: 20px; overflow: auto; } .stats table { border-collapse: collapse; } .stats th, .stats td { white-space: nowrap; padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: right; }
 .stats th:first-child, .stats tbody th { text-align: left; } .stats .scroll { overflow-x: auto; } .stats .row { margin: 6px 0; }
+
+/* Your vault's notes: the sidebar and the note, no list between */
+.app.on-notes { grid-template-columns: 240px minmax(0, 1fr); }
+
+/* Files of a source */
+.files > summary { font-weight: 500; font-size: .9em; margin-top: 6px; }
+.modes { display: inline-flex; gap: 0; }
+.modes button { border-radius: 0; } .modes button:first-child { border-radius: 6px 0 0 6px; } .modes button:last-child { border-radius: 0 6px 6px 0; }
+.modes button[aria-pressed="true"] { background: var(--line); }
+textarea.raw { flex: 1; width: 100%; min-height: 60vh; box-sizing: border-box; padding: 16px 24px; border: 0; resize: none;
+  font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; background: transparent; color: inherit; }
+.file-view { flex: 1; overflow: auto; padding: 12px 24px 24px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.file-image { max-width: 100%; max-height: 80vh; object-fit: contain; align-self: flex-start; }
+.file-frame { flex: 1; width: 100%; min-height: 75vh; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.file-text { white-space: pre-wrap; word-break: break-word; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0; }
+.file-table { overflow: auto; } .file-table table { border-collapse: collapse; font-size: 13px; }
+.file-table th, .file-table td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; vertical-align: top; white-space: pre-wrap; }
+.file-table th { position: sticky; top: 0; background: var(--bg, Canvas); }
+.file-word { background: #fff; color: #000; } .file-word .docx-wrapper { background: transparent; padding: 0; }
+
+/* Pictures and documents a note embeds */
+.cm-embed { padding: 6px 0; } .cm-embed img { max-width: 100%; max-height: 70vh; border-radius: 4px; }
+.cm-embed iframe { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 6px; }
+.cm-embed video { max-width: 100%; }
+/* The editor draws ![](path) with the path as it is written, which only works for web addresses: those of the vault are drawn above. */
+.cm-atomic-image:has(img:not([src^="http:"]):not([src^="https:"]):not([src^="data:"]):not([src^="blob:"])) { display: none; }
+
+/* Projects in Obsidian */
+.app.on-projects { grid-template-columns: 240px minmax(0, 1fr); }
+main.projects { overflow: auto; padding: 18px 28px; display: flex; flex-direction: column; gap: 12px; }
+.projects-head { display: flex; flex-direction: column; gap: 8px; }
+.projects-head h2 { margin: 0; }
+.projects-head form input { flex: 1; max-width: 360px; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--page); color: var(--ink); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.project { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--page); display: flex; flex-direction: column; gap: 6px; }
+.project .top { justify-content: space-between; align-items: center; }
+.project .meta { margin: 0; word-break: break-all; }
+.project .state { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--line); }
+.project .state.ok { background: var(--pick); color: var(--main); }
+.project .state.due { background: #f5e1c8; color: #7a4a10; }
+:root[data-theme=dark] .project .state.due { background: #4a3a22; color: #f2cf9a; }
+.opened { border-left: 3px solid var(--main); padding-left: 10px; }
