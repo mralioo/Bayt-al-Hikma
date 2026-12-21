@@ -50,7 +50,7 @@ class App:
 
 _repo = Path(__file__).resolve().parents[4]
 ENV_FILES = [_repo / ".env", _repo.parent / ".env"]  # this repo, or the city around it
-OURS = ("ANTHROPIC_", "HIKMA_", "MADINA_")
+OURS = ("ANTHROPIC_", "HIKMA_", "MADINA_", "SINAA_MACHINE")  # the last: the node's name, for commits of projects
 _at_start = frozenset(os.environ)
 
 
@@ -89,7 +89,7 @@ def build(connectors=CONNECTORS, analysts=None, embedder=None, pictures=None, dh
         ShelfService(dhakira or DhakiraSources(env("HIKMA_DHAKIRA") or "http://127.0.0.1:8080"), Mounted(data / "shelves.json"), SourceFolder),
         ProjectService(projects or GitProjects(
             default_root(), Path(env("MADINA_BRAIN_LINK") or "~/.local/share/madina/brain").expanduser(),  # where node.sh links the brain
-            env("HIKMA_NODE") or os.environ.get("SINAA_MACHINE") or socket.gethostname(),
+            env("HIKMA_NODE") or env("SINAA_MACHINE") or socket.gethostname(),
             # Obsidian's list of vaults: found by itself, or the file HIKMA_OBSIDIAN names ("none": leave Obsidian alone)
             Obsidian(None if not env("HIKMA_OBSIDIAN") else [] if env("HIKMA_OBSIDIAN") == "none" else [Path(env("HIKMA_OBSIDIAN")).expanduser()]))),
     )
