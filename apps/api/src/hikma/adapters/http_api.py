@@ -58,6 +58,27 @@ class NewNote(Body):
     title: Annotated[str, Field(min_length=1, max_length=200)]
 
 
+Tags = Annotated[list[Annotated[str, Field(max_length=60)]], Field(max_length=50)]
+
+
+class Mount(Body):
+    on: bool
+
+
+class ShelfNote(Body):
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    body: Annotated[str, Field(max_length=2_000_000)] = ""
+    tags: Tags = []
+    folder: Annotated[str, Field(min_length=1, max_length=60)] = "Inbox"
+
+
+class ShelfText(Body):
+    path: Annotated[str, Field(min_length=1, max_length=500)]
+    body: Annotated[str, Field(max_length=2_000_000)]
+    tags: Tags | None = None
+    stamp: str
+
+
 class NoteText(Body):
     path: str
     body: str
@@ -180,6 +201,47 @@ def create_api(app: "App", reader: Path = READER) -> FastAPI:
     @api.get("/api/graph")
     def graph(noise: bool = False, limit: Annotated[int, Query(ge=1, le=1000)] = 400):
         return app.graph.graph(limit, noise)
+
+    # --- shelves: Dhakira's sources, mounted here ------------------------------------------------------------------
+
+    def chosen(sources: str) -> list[str] | None:
+        return [s for s in sources.split(",") if s] or None
+
+    @api.get("/api/shelves")
+    def shelves():
+        return app.shelves.all()
+
+    @api.put("/api/shelves/{name}/mount")
+    def mount(name: str, body: Mount):
+        return app.shelves.mount(name, body.on)
+
+    @api.get("/api/shelves/graph")
+    def shelf_graph(sources: str = "", mode: str = "union", tags: bool = True):
+        return app.shelves.graph(chosen(sources), mode, tags)
+
+    @api.get("/api/shelves/stats")
+    def shelf_stats(sources: str = ""):
+        return app.shelves.stats(chosen(sources))
+
+    @api.get("/api/shelves/{name}/notes")
+    def shelf_notes(name: str):
+        return app.shelves.notes(name)
+
+    @api.post("/api/shelves/{name}/notes", status_code=201)
+    def shelf_new(name: str, body: ShelfNote):
+        return app.shelves.create(name, body.title, body.body, body.tags, body.folder)
+
+    @api.get("/api/shelves/{name}/note")
+    def shelf_note(name: str, path: str):
+        return app.shelves.read(name, path)
+
+    @api.put("/api/shelves/{name}/note")
+    def shelf_save(name: str, body: ShelfText):
+        return app.shelves.save(name, body.path, body.body, body.tags, body.stamp)
+
+    @api.get("/api/shelves/{name}/note/versions/{version}")
+    def shelf_old(name: str, version: Annotated[int, Field(ge=1)], path: str):
+        return app.shelves.old(name, path, version)
 
     @api.get("/api/index")
     def index_status():

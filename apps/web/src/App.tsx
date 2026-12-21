@@ -5,9 +5,10 @@ import { RelatedPanel, SearchPane } from "./Search";
 
 const GraphView = lazy(() => import("./Graph").then(m => ({ default: m.GraphView })));
 const GraphPane = lazy(() => import("./Graph").then(m => ({ default: m.GraphPane })));
+const Shelves = lazy(() => import("./Shelves").then(m => ({ default: m.Shelves })));
 
 type Filter = { kind: "verdict"; value: Verdict | "unrated" | "all" } | { kind: "category" | "source" | "topic"; value: string };
-type View = "library" | "search" | "graph";
+type View = "library" | "search" | "graph" | "shelves";
 type Open = { kind: "item"; item: Item } | { kind: "note"; note: Note; load: number } | { kind: "interests"; text: string } | null;
 
 const VERDICTS: { value: Verdict; label: string; key: string }[] = [
@@ -75,6 +76,7 @@ export function App() {
   const close = () => { request.current++; setOpen(null); history.replaceState(null, "", location.pathname); };
   const go = (v: View) => {
     setView(v);
+    if (v === "shelves") close();
     if (v === "graph") { close(); attempt(async () => setGraph(await call<Graph>("GET", "graph"))); }
   };
 
@@ -128,6 +130,7 @@ export function App() {
       openInterests={() => show(async () => ({ kind: "interests", text: (await call<{ text: string }>("GET", "interests")).text }))} />
     {view === "search" && <SearchPane query={wanted} setQuery={setWanted} index={index} current={id} />}
     {view === "graph" && <Suspense fallback={<section className="list" />}>{graph ? <GraphPane graph={graph} picked={picked} pick={setPicked} /> : <section className="list"><p className="blank">{problem || "Drawing the graph..."}</p></section>}</Suspense>}
+    {view === "shelves" && <Suspense fallback={<section className="list" />}><Shelves /></Suspense>}
     {view === "library" && <section className="list" aria-label="Items">
       <input type="search" placeholder="Filter these items" aria-label="Filter these items" value={query} onChange={e => setQuery(e.target.value)} />
       {problem && <p className="bad" role="alert">{problem}</p>}
@@ -142,7 +145,7 @@ export function App() {
         </button>)}
       </div>)}
     </section>}
-    <main>
+    {view !== "shelves" && <main>
       {open && <button className="back" onClick={close}>← Back</button>}
       {problem && view !== "library" && <p className="bad save" role="alert">{problem}</p>}
       {view === "graph" && graph && !open && <Suspense>{<GraphView graph={graph} picked={picked} pick={setPicked} hidden={hidden} toggle={k => setHidden(h => { const n = new Set(h); if (!n.delete(k)) n.add(k); return n; })} />}</Suspense>}
@@ -151,7 +154,7 @@ export function App() {
       {open?.kind === "note" && <NoteEditor key={open.note.path + open.load} note={open.note} notes={notes} onOpen={openNote} onReload={() => openNote(open.note.path)} />}
       {id && <RelatedPanel id={id} rated={open?.kind !== "item" || !!open.item.verdict} />}
       {open?.kind === "interests" && <Interests text={open.text} />}
-    </main>
+    </main>}
   </div>;
 }
 
@@ -177,6 +180,7 @@ function Sidebar({ items, notes, status, filter, choose, openNote, newNote, curr
     <h1>Bayt al-Hikma <span lang="ar" dir="rtl">بيت الحكمة</span></h1>
     <button aria-current={view === "search"} onClick={() => go("search")}><span>Search</span></button>
     <button aria-current={view === "graph"} onClick={() => go("graph")}><span>Knowledge graph</span></button>
+    <button aria-current={view === "shelves"} onClick={() => go("shelves")}><span>Sources from Dhakira</span></button>
     <h2>Inbox</h2>
     {VERDICTS.map(v => entry({ kind: "verdict", value: v.value }, v.label, count({ kind: "verdict", value: v.value }), <i className={`dot ${v.value}`} />))}
     {entry({ kind: "verdict", value: "unrated" }, "Not rated", count({ kind: "verdict", value: "unrated" }), <i className="dot unrated" />)}
