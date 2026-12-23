@@ -7,6 +7,7 @@ from pathlib import Path
 
 from madina_usul import vault_path
 
+from .adapters.city_analyst import CityAnalyst, Preferred
 from .adapters.claude_analyst import ClaudeAnalyst
 from .adapters.connectors import CONNECTORS
 from .adapters.file_secrets import FileSecrets
@@ -77,7 +78,8 @@ def build(connectors=CONNECTORS, analysts=None, embedder=None, pictures=None, dh
     fetcher = Fetcher(connectors, items, float(env("HIKMA_PAID_SOURCES_USD") or 10))
     sources, profile, notes = VaultSources(vault_path()), VaultProfile(vault_path()), VaultNotes(vault_path())
     parts = sources, items, FileSecrets(data / "secrets.json"), fetcher
-    analysts = [ClaudeAnalyst(), OllamaAnalyst()] if analysts is None else analysts
+    # Through the city's gateway when it answers; the models set directly stay for when it does not.
+    analysts = [Preferred(CityAnalyst("default"), ClaudeAnalyst()), Preferred(CityAnalyst("private"), OllamaAnalyst())] if analysts is None else analysts
     analysis = AnalysisService(sources, items, profile, analysts, float(env("HIKMA_AI_USD") or 10))
     library = Library(sources, items, profile, notes)
     embedder = embedder or LocalEmbedder(data / "models")
