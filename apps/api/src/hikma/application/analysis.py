@@ -66,13 +66,14 @@ class AnalysisService:
         spent, last = self.items.ai_spent_this_month(), self.items.last_run()
         private = sum(s.private for s in self.sources.all())
         if not ready:
-            message = "No model yet. Put ANTHROPIC_API_KEY in Bayt-al-Hikma/.env and rating starts by itself."
+            message = ("No model yet. Choose one for the role default in the city's Models app (Sarraf), "
+                       "or put ANTHROPIC_API_KEY in Bayt-al-Hikma/.env; rating then starts by itself.")
         elif last and last["error"]:
             message = f"Last rating failed: {last['error']}"
         elif cloud and spent >= self.budget:
             message = "The monthly budget for ratings is used up."
         elif private and not local:
-            message = f"{private} private source(s) are not rated: that needs a local model (HIKMA_LOCAL_MODEL)."
+            message = f"{private} private source(s) are not rated: that needs a model on this machine, in the role private of the city's Models app, or HIKMA_LOCAL_MODEL."
         else:
             message = ""
         return {"ready": bool(ready), "models": [a.name for a in ready], "spent_usd": spent, "budget_usd": self.budget, "message": message}
